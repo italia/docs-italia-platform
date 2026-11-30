@@ -92,8 +92,25 @@ interface Section {
   blocks: GenericNode[];
 }
 
+/**
+ * Titoli delle pagine che contengono questa nell'indice (toc.json), dalla più
+ * esterna, esclusa la radice. Senza, il frammento di "10.1 Request" perde
+ * "10. Revocation Endpoint (logout)", che sta in un'altra pagina.
+ */
+export function pageAncestors(doc: ResolvedDoc, page: ResolvedPage): string[] {
+  const bySlug = new Map(doc.pages.map((p) => [p.slug, p]));
+  const root = doc.pages[0];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (let p = page.parent ? bySlug.get(page.parent) : undefined; p && p !== root && !seen.has(p.slug); p = p.parent ? bySlug.get(p.parent) : undefined) {
+    seen.add(p.slug);
+    out.unshift(`${p.number ? p.number + '. ' : ''}${p.title}`);
+  }
+  return out;
+}
+
 /** Divide una pagina in sezioni: un titolo e i blocchi fino al titolo successivo. */
-export function sectionsOf(page: ResolvedPage, docName: string): Section[] {
+export function sectionsOf(page: ResolvedPage, docName: string, ancestors: string[] = []): Section[] {
   const out: Section[] = [];
   const trail: string[] = [];
   let cur: Section | undefined;
@@ -102,12 +119,12 @@ export function sectionsOf(page: ResolvedPage, docName: string): Section[] {
       const label = `${n.number ? n.number + (n.depth === 1 ? '. ' : ' ') : ''}${toPlain(n).trim()}`;
       trail.length = Math.max(0, n.depth - 1);
       trail[n.depth - 1] = label;
-      cur = { anchor: n.anchor, title: toPlain(n).trim(), number: n.number, depth: n.depth, path: [docName, ...trail.filter(Boolean)], blocks: [] };
+      cur = { anchor: n.anchor, title: toPlain(n).trim(), number: n.number, depth: n.depth, path: [docName, ...ancestors, ...trail.filter(Boolean)], blocks: [] };
       out.push(cur);
       continue;
     }
     if (!cur) {
-      cur = { anchor: '', title: page.title, depth: 1, path: [docName, page.title], blocks: [] };
+      cur = { anchor: '', title: page.title, depth: 1, path: [docName, ...ancestors, page.title], blocks: [] };
       out.push(cur);
     }
     cur.blocks.push(n);
@@ -141,7 +158,7 @@ export function chunks(doc: ResolvedDoc, urlFor: (page: string, anchor: string) 
   const name = doc.project.settings.name;
   const out: Chunk[] = [];
   for (const p of doc.pages) {
-    for (const s of sectionsOf(p, name)) {
+    for (const s of sectionsOf(p, name, pageAncestors(doc, p))) {
       const header = s.path.join(' › ');
       const texts = s.blocks.map(blockText).filter((t) => t.trim());
       if (!texts.length) continue;

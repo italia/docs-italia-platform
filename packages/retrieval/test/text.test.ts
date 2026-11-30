@@ -31,6 +31,15 @@ test('frammenti per il RAG: percorso dei titoli in testa e hash stabile', () => 
   assert.equal(sez.hash, chunks(resolveDir(dir), (p, a) => `${p}.html#${a}`).find((c) => c.anchor === 'sezione')!.hash);
 });
 
+test('frammenti per il RAG: i titoli delle pagine che contengono la pagina nell\'indice sono nel percorso', () => {
+  const dir = project({ 'index.md': '# Doc\n', 'logout.md': '# Logout\n\nIntro.\n', 'logout/request.md': '# Request\n\nRichiesta di revoca.\n' }, []);
+  writeFileSync(join(dir, 'toc.json'), JSON.stringify({ root: 'index.md', chapters: [{ file: 'logout.md', children: [{ file: 'logout/request.md' }] }] }));
+  const cs = chunks(resolveDir(dir), (p, a) => `${p}.html#${a}`);
+  const req = cs.find((c) => c.page === 'logout/request')!;
+  assert.deepEqual(req.path, ['Prova', '1. Logout', '1.1. Request']);
+  assert.match(req.text, /^Prova › 1\. Logout › 1\.1\. Request\n/);
+});
+
 test('normalizzazione: apostrofi e virgolette tipografici diventano dritti', () => {
   assert.equal(normalizeText('Ministero dell’Interno: “dato”'), "Ministero dell'Interno: \"dato\"");
 });
