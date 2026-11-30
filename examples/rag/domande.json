@@ -1,0 +1,44 @@
+[
+  { "q": "Come ottiene un voucher il fruitore per chiamare un e-service?", "attese": [{ "document": "lg-pdnd-docs", "page": "doc/02_Allegato 3/05_protocollo-voucher" }] },
+  { "q": "Che cosa contiene la client_assertion nella richiesta dell'access token alla PDND?", "attese": [{ "document": "lg-pdnd-docs", "page": "doc/02_Allegato 3/05_protocollo-voucher", "anchor": "access-token-request" }] },
+  { "q": "Come verifica l'erogatore il voucher ricevuto?", "attese": [{ "document": "lg-pdnd-docs", "page": "doc/02_Allegato 3/05_protocollo-voucher", "anchor": "verifica-del-voucher" }] },
+  { "q": "Che cos'è l'accordo di interoperabilità?", "attese": [{ "document": "lg-pdnd-docs", "anchor": "accordo-di-interoperabilita" }] },
+  { "q": "Quali passi deve seguire una società a controllo pubblico per accreditarsi alla PDND?", "attese": [{ "document": "lg-pdnd-docs", "page": "doc/01_Allegato 1/03_processo-accreditamento", "anchor": "societa-a-controllo-pubblico" }] },
+  { "q": "Quali ruoli hanno gli utenti di un aderente, ad esempio l'operatore di sicurezza?", "attese": [{ "document": "lg-pdnd-docs", "page": "doc/02_Allegato 2/06_categorie-utenti" }] },
+  { "q": "Quali sono gli stati del ciclo di vita di un e-service?", "attese": [{ "document": "lg-pdnd-docs", "page": "doc/02_Allegato 2/03_ciclo-vita-e-service" }] },
+  { "q": "PDND livelli di servizio indicatori disponibilità", "attese": [{ "document": "lg-pdnd-docs", "page": "doc/00_Linee guida PDND interoperabilità/12_livelli-servizio" }] },
+
+  { "q": "Quali funzionalità offre l'app IO ai cittadini, come messaggi e portafoglio?", "attese": [{ "document": "lg-io-docs", "page": "doc/02_Allegato_Funzionalita/index" }] },
+  { "q": "Come aderisce un ente al punto di accesso telematico?", "attese": [{ "document": "lg-io-docs", "page": "doc/01_Allegato_Procedura adesione/index" }, { "document": "lg-io-docs", "anchor": "adesione" }] },
+  { "q": "Quali obblighi di sicurezza ha il soggetto erogatore che usa il punto di accesso telematico?", "attese": [{ "document": "lg-io-docs", "page": "doc/05_Allegato_Misure minime sicurezza/index" }] },
+  { "q": "I dati personali dei messaggi devono essere cifrati?", "attese": [{ "document": "lg-io-docs", "anchor": "cifratura" }] },
+  { "q": "Domain model del punto di accesso: cos'è una notifica?", "attese": [{ "document": "lg-io-docs", "page": "doc/04_Allegato_Domain model/index", "anchor": "notifica" }] },
+
+  { "q": "Entro quando va pubblicata la dichiarazione di accessibilità e cosa deve contenere?", "attese": [{ "document": "lg-accessibilita-docs", "page": "dichiarazione-accessibilita-e-pubblicazione-obiettivi-accessibilita" }, { "document": "lg-accessibilita-docs", "page": "allegato-1/index" }] },
+  { "q": "Quando un'amministrazione può invocare l'onere sproporzionato?", "attese": [{ "document": "lg-accessibilita-docs", "page": "onere-sproporzionato" }] },
+  { "q": "Come si sceglie il campione di pagine per il monitoraggio dei siti web?", "attese": [{ "document": "lg-accessibilita-docs", "page": "metodologia-di-monitoraggio" }] },
+  { "q": "A chi si rivolge l'utente se la risposta al meccanismo di feedback è insoddisfacente?", "attese": [{ "document": "lg-accessibilita-docs", "page": "procedura-di-attuazione" }] },
+  { "q": "Difensore civico digitale", "attese": [{ "document": "lg-accessibilita-docs", "page": "procedura-di-attuazione", "anchor": "difensore-civico" }] },
+
+  { "q": "Cosa deve contenere la segnatura di protocollo?", "attese": [{ "document": "lg-documenti-informatici-docs", "page": "gestione-documentale", "anchor": "segnatura" }] },
+  { "q": "Chi è e cosa fa il responsabile della conservazione?", "attese": [{ "document": "lg-documenti-informatici-docs", "page": "conservazione", "anchor": "responsabile" }] },
+  { "q": "Che cos'è un fascicolo informatico?", "attese": [{ "document": "lg-documenti-informatici-docs", "anchor": "fascicoli" }] },
+  { "q": "Come si forma una copia per immagine di un documento cartaceo?", "attese": [{ "document": "lg-documenti-informatici-docs", "page": "formazione-dei-documenti-informatici", "anchor": "copie-per-immagine" }] },
+  { "q": "pacchetto di versamento, pacchetto di archiviazione e pacchetto di distribuzione", "attese": [{ "document": "lg-documenti-informatici-docs", "page": "conservazione" }] },
+
+  { "q": "Come si genera il code_challenge per PKCE?", "attese": [{ "document": "lg-openidconnect-spid-docs", "page": "authorization-endpoint-authentication-request/generazione-del-code_challenge-per-pkce" }] },
+  { "q": "Quali campi contiene l'ID Token restituito dall'OP?", "attese": [{ "document": "lg-openidconnect-spid-docs", "page": "token-endpoint-richiesta-token/id-token" }] },
+  { "q": "Come si fa il logout con OpenID Connect in SPID?", "attese": [{ "document": "lg-openidconnect-spid-docs", "page": "revocation-endpoint-logout" }, { "document": "lg-openidconnect-spid-docs", "page": "revocation-endpoint-logout/request-2" }] },
+  { "q": "refresh token sessioni lunghe app mobile", "attese": [{ "document": "lg-openidconnect-spid-docs", "page": "sessioni-lunghe-revocabili/refresh-token" }, { "document": "lg-openidconnect-spid-docs", "page": "sessioni-lunghe-revocabili/ambiti-e-limiti-di-utilizzo" }] },
+
+  { "q": "Quali versioni di TLS sono raccomandate lato server?", "attese": [{ "document": "lg-sicurezza-interoperabilita-docs", "page": "doc/01_Raccomandazioni TLS/05_requisiti-minimi" }] },
+  { "q": "Va disabilitata la compressione TLS?", "attese": [{ "document": "lg-sicurezza-interoperabilita-docs", "page": "doc/01_Raccomandazioni TLS/06_ulteriori-raccomandazioni" }] },
+  { "q": "Come si calcola il digest del payload in un'API REST?", "attese": [{ "document": "lg-sicurezza-interoperabilita-docs", "page": "doc/02_Raccomandazioni Digest Signature/08_digest-REST" }, { "document": "lg-sicurezza-interoperabilita-docs", "page": "doc/02_Raccomandazioni Digest Signature/07_digest-signature-public-key-REST" }] },
+  { "q": "OID 2.5.4.97", "attese": [{ "document": "lg-sicurezza-interoperabilita-docs", "anchor": "oid-2-5-4-97" }] },
+
+  { "q": "How does a client obtain a PDND voucher (access token)?", "lingua": "en", "attese": [{ "document": "lg-pdnd-docs", "page": "doc/02_Allegato 3/05_protocollo-voucher" }] },
+  { "q": "What is the deadline and content of the accessibility statement?", "lingua": "en", "attese": [{ "document": "lg-accessibilita-docs", "page": "dichiarazione-accessibilita-e-pubblicazione-obiettivi-accessibilita" }, { "document": "lg-accessibilita-docs", "page": "allegato-1/index" }] },
+  { "q": "Which TLS cipher suites are recommended?", "lingua": "en", "attese": [{ "document": "lg-sicurezza-interoperabilita-docs", "page": "doc/01_Raccomandazioni TLS/05_requisiti-minimi" }, { "document": "lg-sicurezza-interoperabilita-docs", "page": "doc/01_Raccomandazioni TLS/04_tls" }] },
+  { "q": "Who is responsible for long-term digital preservation?", "lingua": "en", "attese": [{ "document": "lg-documenti-informatici-docs", "page": "conservazione" }] },
+  { "q": "How do I log out a user with SPID OpenID Connect?", "lingua": "en", "attese": [{ "document": "lg-openidconnect-spid-docs", "page": "revocation-endpoint-logout" }, { "document": "lg-openidconnect-spid-docs", "page": "revocation-endpoint-logout/request-2" }] }
+]
