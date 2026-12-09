@@ -1,0 +1,163 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $np := .Values.networkPolicy }}
+# Scritte per Azure CNI Powered by Cilium: un ipBlock non corrisponde mai a IP
+# di pod o nodi, quindi le destinazioni nel cluster usano i selector, e gli
+# ipBlock valgono solo verso Internet e verso il PostgreSQL gestito.
+#
+# 1. Tutti i pod della release (anche il Job): nessun traffico oltre a quello
+#    ammesso dalle policy seguenti.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "di.fullname" . }}-default-deny
+  labels:
+    {{- include "di.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes: [Ingress, Egress]
+---
+# 2. Server: dall'ingress e dal sito. Esce verso PostgreSQL, lo storage, SMTP
+#    (magic link) e HTTPS su Internet (GitHub: sync, webhook, JWKS dei token
+#    OIDC delle Actions).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "di.componentName" (dict "ctx" . "component" "server") }}
+  labels:
+    {{- include "di.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "di.selectorLabels" (dict "ctx" . "component" "server") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $np.ingressNamespace }}
+        - podSelector:
+            matchLabels:
+              {{- include "di.selectorLabels" (dict "ctx" . "component" "site") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.server.port }}
+  egress:
+    {{- include "di.np.dns" . | nindent 4 }}
+    {{- include "di.np.postgres" . | nindent 4 }}
+    {{- include "di.np.storage" . | nindent 4 }}
+    {{- if $np.smtpPorts }}
+    - to:
+        {{- include "di.np.internet" . | nindent 8 }}
+      ports:
+        {{- range $np.smtpPorts }}
+        - protocol: TCP
+          port: {{ . }}
+        {{- end }}
+    {{- end }}
+    - to:
+        {{- include "di.np.internet" . | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: 443
+{{- if .Values.worker.enabled }}
+---
+# 3. Worker: nessun ingresso. Esce verso PostgreSQL, lo storage e HTTPS su
+#    Internet (repository su GitHub, immagini remote nei documenti).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "di.componentName" (dict "ctx" . "component" "worker") }}
+  labels:
+    {{- include "di.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "di.selectorLabels" (dict "ctx" . "component" "worker") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  egress:
+    {{- include "di.np.dns" . | nindent 4 }}
+    {{- include "di.np.postgres" . | nindent 4 }}
+    {{- include "di.np.storage" . | nindent 4 }}
+    - to:
+        {{- include "di.np.internet" . | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: 443
+{{- end }}
+---
+# 4. Sito: dall'ingress; esce solo verso il server.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "di.componentName" (dict "ctx" . "component" "site") }}
+  labels:
+    {{- include "di.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "di.selectorLabels" (dict "ctx" . "component" "site") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $np.ingressNamespace }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.site.port }}
+  egress:
+    {{- include "di.np.dns" . | nindent 4 }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "di.selectorLabels" (dict "ctx" . "component" "server") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.server.port }}
+---
+# 5. Job di migrate: solo PostgreSQL.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "di.componentName" (dict "ctx" . "component" "migrate") }}
+  labels:
+    {{- include "di.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: migrate
+  policyTypes: [Egress]
+  egress:
+    {{- include "di.np.dns" . | nindent 4 }}
+    {{- include "di.np.postgres" . | nindent 4 }}
+{{- if .Values.storage.enabled }}
+---
+# 6. Storage: dal server e dal worker; nessuna uscita (le parti di SeaweedFS
+#    parlano fra loro su 127.0.0.1).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "di.storageService" . }}
+  labels:
+    {{- include "di.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "di.selectorLabels" (dict "ctx" . "component" "storage") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "di.selectorLabels" (dict "ctx" . "component" "server") | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              {{- include "di.selectorLabels" (dict "ctx" . "component" "worker") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 8333
+{{- end }}
+{{- end }}

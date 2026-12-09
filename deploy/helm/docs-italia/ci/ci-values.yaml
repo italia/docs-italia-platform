@@ -1,0 +1,8 @@
+image: {tag: sha-test}
+imagePullSecrets: [{name: ghcr-secret}]
+ingress: {host: docs-italia.example.org}
+config: {organizations: "agid,italia", dashboardAdminEmails: admin@example.org, smtpFrom: "Docs Italia <no-reply@example.org>"}
+secrets: {databaseUrl: "postgres://u:p@h:5432/db?sslmode=require", adminToken: x, smtpUrl: "smtp://u:p@smtp.example.org:587"}
+storage: {secretKey: y}
+networkPolicy: {postgres: {cidrs: [172.213.241.163/32]}}
+prometheusRule: {enabled: true}

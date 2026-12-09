@@ -1,0 +1,57 @@
+{{- if .Values.migrate.enabled }}
+# Migrazioni del database (apps/server/src/migrations) prima dei Deployment:
+# server e worker le riapplicano all'avvio, ma senza lock, quindi è meglio che
+# le trovino già fatte.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "di.componentName" (dict "ctx" . "component" "migrate") }}
+  labels:
+    {{- include "di.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        {{- /* Fuori dai selector dei Deployment e dei Service. */}}
+        app.kubernetes.io/part-of: {{ include "di.name" . }}
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: migrate
+    spec:
+      # Il ServiceAccount del chart non esiste ancora al pre-install: quello di
+      # default, senza token.
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        {{- include "di.podSecurityContext" . | nindent 8 }}
+      {{- include "di.scheduling" . | nindent 6 }}
+      containers:
+        - name: migrate
+          image: {{ include "di.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["bun", "/opt/docs-italia/apps/server/src/main.ts", "migrate"]
+          env:
+            {{- include "di.serverEnv" . | nindent 12 }}
+          envFrom:
+            - secretRef:
+                name: {{ include "di.secretName" . }}
+          securityContext:
+            {{- include "di.securityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.migrate.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- include "di.secretsStoreMount" . | nindent 12 }}
+      volumes:
+        {{- include "di.secretsStoreVolume" . | nindent 8 }}
+        - name: tmp
+          emptyDir:
+            sizeLimit: {{ .Values.tmpSizeLimit }}
+{{- end }}

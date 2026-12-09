@@ -1,0 +1,9 @@
+apiVersion: v2
+name: docs-italia
+description: Istanza Docs Italia su Kubernetes (server, worker, sito pubblico, storage S3)
+type: application
+version: 0.1.0
+appVersion: "main"
+home: https://github.com/italia/docs-italia-platform
+sources:
+  - https://github.com/italia/docs-italia-platform
