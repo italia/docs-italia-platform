@@ -1,9 +1,11 @@
 name: ci
 
-# Test su ogni push e pull request. Su main e sui tag anche l'immagine del
-# toolkit, il chart e il deploy:
+# Test su ogni push e pull request. Su ogni push anche l'immagine del toolkit
+# e il chart; il deploy solo da main e dai tag:
 #   main   → immagine sha-<commit>, chart 0.0.0-main.<sha>, deploy su docs-italia-test
 #   vX.Y.Z → immagine X.Y.Z, chart X.Y.Z, deploy su docs-italia (produzione)
+#   altri branch → immagine sha-<commit>, chart 0.0.0-<branch>.<sha>, nessun deploy
+#                  (per provare un branch su un cluster prima del merge)
 #
 # Runner: i job dei push girano su arc-runner-docs-italia (cluster AKS
 # developers-italia-prod, k8s-configuration/helm/arc/values-docs-italia.yaml).
@@ -18,9 +20,9 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  # Si annullano solo le run che non fanno deploy: interrompere un
-  # `helm upgrade` lascia la release in `pending-upgrade`.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/v')) }}
+  # Si annullano solo le pull request: i push pubblicano immagini e chart, e
+  # interrompere un `helm upgrade` lascia la release in `pending-upgrade`.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -86,12 +88,13 @@ jobs:
             /rendered.yaml
 
   # Immagine del toolkit (deploy/toolkit/Dockerfile): CLI dei documenti, e
-  # server, worker e sito dell'istanza. Pubblicata solo da main e dai tag.
+  # server, worker e sito dell'istanza. Pubblicata a ogni push, mai dalle
+  # pull request.
   image:
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || 'arc-runner-docs-italia' }}
     timeout-minutes: 45
     needs: [test, chart]
-    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    if: github.event_name == 'push'
     permissions:
       contents: read
       packages: write
@@ -165,7 +168,9 @@ jobs:
             echo "chart=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
             echo "image=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
           else
-            echo "chart=0.0.0-main.${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+            # da main 0.0.0-main.<sha>, dagli altri branch 0.0.0-<branch>.<sha>
+            BRANCH=$(printf '%s' "$GITHUB_REF_NAME" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9' '-' | sed 's/--*/-/g; s/^-//; s/-$//' | cut -c1-40)
+            echo "chart=0.0.0-${BRANCH}.${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
             echo "image=sha-${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
           fi
       - name: Package e push
