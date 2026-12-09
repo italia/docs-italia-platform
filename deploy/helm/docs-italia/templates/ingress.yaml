@@ -1,0 +1,75 @@
+{{- if .Values.ingress.enabled }}
+{{- $host := include "di.host" . }}
+{{- $tls := .Values.ingress.tlsSecretName | default (printf "%s-tls" (include "di.fullname" .)) }}
+# Un host, due Ingress: le annotation di nginx valgono per Ingress, e solo
+# l'API riceve i pacchetti delle GitHub Actions. Il certificato lo chiede
+# l'Ingress del sito; l'altro usa lo stesso Secret TLS.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "di.componentName" (dict "ctx" . "component" "site") }}
+  labels:
+    {{- include "di.labels" . | nindent 4 }}
+  annotations:
+    cert-manager.io/cluster-issuer: {{ .Values.ingress.clusterIssuer | quote }}
+    acme.cert-manager.io/http01-edit-in-place: "true"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: 1m
+    {{- with .Values.ingress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  tls:
+    - hosts: [{{ $host | quote }}]
+      secretName: {{ $tls }}
+  rules:
+    - host: {{ $host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "di.componentName" (dict "ctx" . "component" "site") }}
+                port:
+                  name: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "di.componentName" (dict "ctx" . "component" "server") }}
+  labels:
+    {{- include "di.labels" . | nindent 4 }}
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: {{ .Values.ingress.apiBodySize | quote }}
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
+    {{- with .Values.ingress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  tls:
+    - hosts: [{{ $host | quote }}]
+      secretName: {{ $tls }}
+  rules:
+    - host: {{ $host | quote }}
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "di.componentName" (dict "ctx" . "component" "server") }}
+                port:
+                  name: http
+          - path: /dashboard
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "di.componentName" (dict "ctx" . "component" "server") }}
+                port:
+                  name: http
+{{- end }}

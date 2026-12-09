@@ -1,0 +1,76 @@
+# Sito pubblico (Astro, standalone): legge le API del server dentro il cluster.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "di.componentName" (dict "ctx" . "component" "site") }}
+  labels:
+    {{- include "di.labels" . | nindent 4 }}
+    app.kubernetes.io/component: site
+spec:
+  replicas: {{ .Values.site.replicaCount }}
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      {{- include "di.selectorLabels" (dict "ctx" . "component" "site") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "di.selectorLabels" (dict "ctx" . "component" "site") | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "di.fullname" . }}
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "di.podSecurityContext" . | nindent 8 }}
+      {{- include "di.scheduling" . | nindent 6 }}
+      containers:
+        - name: site
+          image: {{ include "di.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["bun", "/opt/docs-italia/apps/site/dist/server/entry.mjs"]
+          env:
+            - name: HOST
+              value: 0.0.0.0
+            - name: PORT
+              value: {{ .Values.site.port | quote }}
+            - name: API_URL
+              value: {{ printf "http://%s:%v" (include "di.componentName" (dict "ctx" . "component" "server")) .Values.server.port | quote }}
+            - name: SITE_URL
+              value: {{ include "di.publicUrl" . | quote }}
+            - name: HOME
+              value: /tmp
+            - name: BUN_RUNTIME_TRANSPILER_CACHE_PATH
+              value: "0"
+            {{- range $k, $v := .Values.site.env }}
+            - name: {{ $k }}
+              value: {{ $v | quote }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.site.port }}
+              protocol: TCP
+          startupProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 20
+          # TCP e non HTTP: ogni pagina interroga il server, e un server lento
+          # non deve togliere il sito dal Service.
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+          securityContext:
+            {{- include "di.securityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.site.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: {{ .Values.tmpSizeLimit }}

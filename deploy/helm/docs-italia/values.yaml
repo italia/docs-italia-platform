@@ -1,0 +1,196 @@
+# Valori predefiniti, nessun segreto. Credenziali e configurazione di ogni
+# ambiente arrivano da un file -f a parte (per il cluster developers-italia-prod:
+# teamdigitale/k8s-configuration, helm/docs-italia/{test,prod}/values.yaml).
+
+nameOverride: ""
+fullnameOverride: ""
+
+# Immagine del toolkit (deploy/toolkit/Dockerfile): contiene server, worker con
+# Sphinx e Chromium, e il sito già compilato. Il tag lo imposta la CI a ogni
+# deploy: sha-<commit> da main, X.Y.Z dai tag vX.Y.Z.
+image:
+  repository: ghcr.io/italia/docs-italia-toolkit
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# Per le immagini di un registry privato, es. [{ name: ghcr-secret }].
+imagePullSecrets: []
+
+# Indirizzo pubblico dell'istanza; vuoto = https://<ingress.host>. Sito (/),
+# API (/api) e dashboard (/dashboard/) stanno sotto lo stesso host.
+publicUrl: ""
+
+# Configurazione non sensibile del server e del worker.
+config:
+  # Organizzazioni da controllare nello stato dei collegamenti, es. "agid,italia".
+  organizations: ""
+  # Email ammesse alla dashboard con il magic link, separate da virgole.
+  dashboardAdminEmails: ""
+  # Mittente dei magic link (serve secrets.smtpUrl).
+  smtpFrom: ""
+  # "1": indirizzo del client da X-Forwarded-For. Il server ne prende la PRIMA
+  # voce, che dietro ingress-nginx con compute-full-forwarded-for è scelta dal
+  # client: lasciarlo vuoto finché il server non legge l'ultima.
+  trustProxy: ""
+  # "0": build senza PDF.
+  buildPdf: "1"
+  # Variabili non sensibili aggiuntive (mappa NOME: valore).
+  env: {}
+
+# Valori sensibili: finiscono in un Secret del chart, oppure si indica un
+# Secret esistente con le stesse chiavi (secrets.existingSecret): DATABASE_URL,
+# ADMIN_TOKEN, S3_SECRET_ACCESS_KEY con storage.enabled, e i facoltativi
+# SMTP_URL, GITHUB_TOKEN, GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY,
+# GITHUB_WEBHOOK_SECRET.
+secrets:
+  existingSecret: ""
+  # SecretProviderClass (driver Secrets Store CSI, es. Azure Key Vault) che
+  # sincronizza existingSecret: i pod che leggono il Secret la montano.
+  secretProviderClass: ""
+  # postgres://utente:password@host:5432/db?sslmode=require (con pg_trgm)
+  databaseUrl: ""
+  # token di amministrazione per script e curl (openssl rand -hex 32)
+  adminToken: ""
+  # smtp://utente:password@host:587 (STARTTLS) o smtps://…:465
+  smtpUrl: ""
+  # accesso a GitHub: GitHub App (consigliata) oppure token in lettura;
+  # senza, accesso anonimo (60 richieste l'ora)
+  githubToken: ""
+  githubAppId: ""
+  githubAppPrivateKey: ""
+  githubWebhookSecret: ""
+  # altre variabili sensibili (mappa NOME: valore)
+  extra: {}
+
+server:
+  replicaCount: 1
+  port: 8080
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+
+# Worker della coda (sync e build): stesso processo del server con WORKER=1,
+# senza Service. Le build girano in /tmp (emptyDir) con Sphinx, Chromium per i
+# PDF e Java per PlantUML ed epubcheck.
+worker:
+  enabled: true
+  replicaCount: 1
+  resources:
+    requests:
+      cpu: 250m
+      memory: 1Gi
+    limits:
+      cpu: "2"
+      memory: 3Gi
+  tmpSizeLimit: 8Gi
+  # /dev/shm di Chromium
+  shmSizeLimit: 512Mi
+
+# Sito pubblico (Astro, rendering lato server sopra le API).
+site:
+  replicaCount: 1
+  port: 4321
+  env: {}
+  resources:
+    requests:
+      cpu: 50m
+      memory: 192Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+
+# Migrazioni del database (main.ts migrate): Job hook pre-install/pre-upgrade.
+# Se fallisce l'upgrade si ferma prima di toccare i Deployment.
+migrate:
+  enabled: true
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+# Storage S3 in cluster (SeaweedFS, un nodo) per i pacchetti pubblicati, come
+# in deploy/compose. Il bucket è privato: i file li serve l'API. Con
+# enabled=false si punta a un servizio esterno con config.env (S3_BUCKET,
+# S3_ENDPOINT, S3_ACCESS_KEY_ID, S3_REGION) e la chiave S3_SECRET_ACCESS_KEY.
+storage:
+  enabled: true
+  image:
+    repository: docker.io/chrislusf/seaweedfs
+    tag: "4.54"
+  accessKey: docs-italia
+  # Obbligatoria con storage.enabled, salvo che secrets.existingSecret la abbia
+  # come S3_SECRET_ACCESS_KEY. Finisce in un JSON: solo lettere e cifre
+  # (openssl rand -hex 24).
+  secretKey: ""
+  bucket: docs-italia
+  persistence:
+    size: 10Gi
+    storageClassName: ""
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+service:
+  type: ClusterIP
+
+ingress:
+  enabled: true
+  className: nginx
+  host: ""
+  tlsSecretName: ""
+  clusterIssuer: letsencrypt-prod
+  annotations: {}
+  # pacchetti (zip con PDF ed EPUB) caricati dalle GitHub Actions
+  apiBodySize: 200m
+
+# Pod e container: utente non root, filesystem di sola lettura, nessuna
+# capability. Le cartelle scrivibili sono emptyDir (vedi i template).
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+  fsGroupChangePolicy: OnRootMismatch
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  privileged: false
+  capabilities:
+    drop: ["ALL"]
+
+tmpSizeLimit: 512Mi
+
+networkPolicy:
+  enabled: true
+  ingressNamespace: ingress-nginx
+  # Indirizzi del PostgreSQL esterno (Azure Flexible Server).
+  postgres:
+    cidrs: []
+    port: 5432
+  # Indirizzi IPv4 pubblici da escludere dalle regole verso Internet, per
+  # esempio il kube-apiserver di un cluster con l'endpoint dell'API pubblico
+  # (AKS non privato): la regola 0.0.0.0/0 lo raggiungerebbe.
+  internetExcept: []
+  # Porte SMTP in uscita dal server (magic link).
+  smtpPorts: [587, 465]
+
+prometheusRule:
+  enabled: false
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

@@ -1,0 +1,74 @@
+# API e dashboard (WORKER=0): la coda la esegue il Deployment del worker.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "di.componentName" (dict "ctx" . "component" "server") }}
+  labels:
+    {{- include "di.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  replicas: {{ .Values.server.replicaCount }}
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      {{- include "di.selectorLabels" (dict "ctx" . "component" "server") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "di.selectorLabels" (dict "ctx" . "component" "server") | nindent 8 }}
+      annotations:
+        checksum/secret: {{ include "di.secretChecksum" . | quote }}
+    spec:
+      serviceAccountName: {{ include "di.fullname" . }}
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "di.podSecurityContext" . | nindent 8 }}
+      {{- include "di.scheduling" . | nindent 6 }}
+      containers:
+        - name: server
+          image: {{ include "di.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["bun", "/opt/docs-italia/apps/server/src/main.ts"]
+          env:
+            {{- include "di.serverEnv" . | nindent 12 }}
+            - name: WORKER
+              value: "0"
+          envFrom:
+            - secretRef:
+                name: {{ include "di.secretName" . }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.server.port }}
+              protocol: TCP
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          securityContext:
+            {{- include "di.securityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.server.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- include "di.secretsStoreMount" . | nindent 12 }}
+      volumes:
+        {{- include "di.secretsStoreVolume" . | nindent 8 }}
+        - name: tmp
+          emptyDir:
+            sizeLimit: {{ .Values.tmpSizeLimit }}

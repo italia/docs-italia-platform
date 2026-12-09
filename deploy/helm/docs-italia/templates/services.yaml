@@ -1,0 +1,19 @@
+{{- range $comp, $port := dict "server" .Values.server.port "site" .Values.site.port }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "di.componentName" (dict "ctx" $ "component" $comp) }}
+  labels:
+    {{- include "di.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $comp }}
+spec:
+  type: {{ $.Values.service.type }}
+  ports:
+    - name: http
+      port: {{ $port }}
+      targetPort: http
+      protocol: TCP
+  selector:
+    {{- include "di.selectorLabels" (dict "ctx" $ "component" $comp) | nindent 4 }}
+{{- end }}

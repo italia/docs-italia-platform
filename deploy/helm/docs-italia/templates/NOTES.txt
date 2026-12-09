@@ -1,0 +1,8 @@
+Docs Italia {{ .Values.image.tag }} su {{ include "di.publicUrl" . }}
+
+  sito       {{ include "di.publicUrl" . }}/
+  API        {{ include "di.publicUrl" . }}/api/health
+  dashboard  {{ include "di.publicUrl" . }}/dashboard/
+
+Prima sincronizzazione di un'organizzazione (token di amministrazione):
+  curl -fsS -X POST -H "Authorization: Bearer $ADMIN_TOKEN" {{ include "di.publicUrl" . }}/api/admin/sync/<organizzazione>
