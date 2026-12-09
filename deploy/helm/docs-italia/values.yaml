@@ -181,6 +181,10 @@ networkPolicy:
   postgres:
     cidrs: []
     port: 5432
+  # Indirizzi IPv4 pubblici da escludere dalle regole verso Internet, per
+  # esempio il kube-apiserver di un cluster con l'endpoint dell'API pubblico
+  # (AKS non privato): la regola 0.0.0.0/0 lo raggiungerebbe.
+  internetExcept: []
   # Porte SMTP in uscita dal server (magic link).
   smtpPorts: [587, 465]
 
