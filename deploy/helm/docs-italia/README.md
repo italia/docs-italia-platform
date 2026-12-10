@@ -1,9 +1,11 @@
 # Chart Helm: docs-italia
 
 L'istanza di `deploy/compose` su Kubernetes: server (API e dashboard), worker
-della coda, sito pubblico e storage S3 in cluster (SeaweedFS). PostgreSQL è
-esterno (con `pg_trgm`). Server, worker e sito usano tutti l'immagine del
-toolkit (`deploy/toolkit/Dockerfile`), che contiene anche il sito compilato.
+della coda, sito pubblico e un volume per i file pubblicati (un
+PersistentVolumeClaim ReadWriteMany). PostgreSQL è esterno (con `pg_trgm`).
+Nessun pod del chart tiene dati suoi. Server, worker e sito usano tutti
+l'immagine del toolkit (`deploy/toolkit/Dockerfile`), che contiene anche il sito
+compilato.
 
 | Percorso sull'host | Servizio |
 |---|---|
@@ -33,7 +35,7 @@ secrets:
   adminToken: …           # openssl rand -hex 32
   smtpUrl: smtp://utente:password@smtp.example.org:587
 storage:
-  secretKey: …            # openssl rand -hex 24
+  storageClassName: azurefile-csi   # ReadWriteMany
 networkPolicy:
   postgres:
     cidrs: [203.0.113.10/32]
@@ -45,17 +47,26 @@ helm install docs-italia oci://ghcr.io/italia/charts/docs-italia --version <char
 curl -fsS -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://docs.example.org/api/admin/sync/<organizzazione>
 ```
 
-Al posto di `secrets.*` e `storage.secretKey` si può indicare un Secret con le
-stesse chiavi (`DATABASE_URL`, `ADMIN_TOKEN`, `S3_SECRET_ACCESS_KEY`, …):
-`secrets.existingSecret`. Se lo sincronizza una `SecretProviderClass` del driver
-Secrets Store CSI (per esempio da Azure Key Vault), indicarla in
-`secrets.secretProviderClass`: server, worker, storage e Job la montano, così il
-driver crea il Secret prima che partano.
+Al posto di `secrets.*` si può indicare un Secret con le stesse chiavi
+(`DATABASE_URL`, `ADMIN_TOKEN`, …): `secrets.existingSecret`. Se lo sincronizza
+una `SecretProviderClass` del driver Secrets Store CSI (per esempio da Azure Key
+Vault), indicarla in `secrets.secretProviderClass`: server, worker e Job la
+montano, così il driver crea il Secret prima che partano.
 
 La CI (`.github/workflows/ci.yml`) esegue solo `helm upgrade
 --reset-then-reuse-values` con chart e immagine nuovi: il primo install si fa a
 mano. Per il cluster developers-italia-prod i values degli ambienti stanno in
 `teamdigitale/k8s-configuration`, `helm/docs-italia/`.
+
+## File
+
+Server e worker tengono pacchetti e file scaricabili nel volume che montano in
+`/data` (`STORAGE_DIR`, lo storage su file system del server); li serve l'API.
+Il claim è `ReadWriteMany` perché lo montano due Deployment, anche durante un
+rollout: la storage class deve supportarlo (Azure Files, NFS). Resta se la
+release viene disinstallata (`storage.keep`); `storage.existingClaim` usa un
+claim creato altrove. Con `storage.enabled: false` si usa uno storage
+S3-compatibile esterno (`config.env` e `S3_SECRET_ACCESS_KEY`).
 
 ## Sicurezza
 
@@ -63,11 +74,11 @@ mano. Per il cluster developers-italia-prod i values degli ambienti stanno in
   nessuna capability, `seccompProfile: RuntimeDefault` e nessun token del
   ServiceAccount: rispettano il Pod Security Standard `restricted`. Scrivono
   solo in `/tmp` (emptyDir; per il worker `worker.tmpSizeLimit`), `/dev/shm`
-  (Chromium) e nel PVC dello storage.
+  (Chromium) e nel volume dei file (server e worker).
 - NetworkPolicy: tutto chiuso, poi ingress-nginx → sito e server; sito →
-  server; server → PostgreSQL (`networkPolicy.postgres.cidrs`), storage, SMTP e
-  HTTPS su Internet (GitHub, JWKS delle Actions); worker → PostgreSQL, storage e
-  HTTPS su Internet; Job di migrate → solo PostgreSQL; storage senza uscite.
+  server; server → PostgreSQL (`networkPolicy.postgres.cidrs`), SMTP e HTTPS su
+  Internet (GitHub, JWKS delle Actions); worker → PostgreSQL e HTTPS su
+  Internet; Job di migrate → solo PostgreSQL.
   Le regole usano i selector per i pod del cluster, perché con Cilium un
   `ipBlock` non corrisponde mai a IP di pod o nodi.
 
