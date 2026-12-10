@@ -18,9 +18,9 @@ spec:
       app.kubernetes.io/instance: {{ .Release.Name }}
   policyTypes: [Ingress, Egress]
 ---
-# 2. Server: dall'ingress e dal sito. Esce verso PostgreSQL, lo storage, SMTP
-#    (magic link) e HTTPS su Internet (GitHub: sync, webhook, JWKS dei token
-#    OIDC delle Actions).
+# 2. Server: dall'ingress e dal sito. Esce verso PostgreSQL, SMTP (magic link)
+#    e HTTPS su Internet (GitHub: sync, webhook, JWKS dei token OIDC delle
+#    Actions). Il volume dei file lo monta il nodo, non lo raggiunge il pod.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -46,7 +46,6 @@ spec:
   egress:
     {{- include "di.np.dns" . | nindent 4 }}
     {{- include "di.np.postgres" . | nindent 4 }}
-    {{- include "di.np.storage" . | nindent 4 }}
     {{- if $np.smtpPorts }}
     - to:
         {{- include "di.np.internet" . | nindent 8 }}
@@ -63,8 +62,8 @@ spec:
           port: 443
 {{- if .Values.worker.enabled }}
 ---
-# 3. Worker: nessun ingresso. Esce verso PostgreSQL, lo storage e HTTPS su
-#    Internet (repository su GitHub, immagini remote nei documenti).
+# 3. Worker: nessun ingresso. Esce verso PostgreSQL e HTTPS su Internet
+#    (repository su GitHub, immagini remote nei documenti).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -79,7 +78,6 @@ spec:
   egress:
     {{- include "di.np.dns" . | nindent 4 }}
     {{- include "di.np.postgres" . | nindent 4 }}
-    {{- include "di.np.storage" . | nindent 4 }}
     - to:
         {{- include "di.np.internet" . | nindent 8 }}
       ports:
@@ -133,31 +131,4 @@ spec:
   egress:
     {{- include "di.np.dns" . | nindent 4 }}
     {{- include "di.np.postgres" . | nindent 4 }}
-{{- if .Values.storage.enabled }}
----
-# 6. Storage: dal server e dal worker; nessuna uscita (le parti di SeaweedFS
-#    parlano fra loro su 127.0.0.1).
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: {{ include "di.storageService" . }}
-  labels:
-    {{- include "di.labels" . | nindent 4 }}
-spec:
-  podSelector:
-    matchLabels:
-      {{- include "di.selectorLabels" (dict "ctx" . "component" "storage") | nindent 6 }}
-  policyTypes: [Ingress, Egress]
-  ingress:
-    - from:
-        - podSelector:
-            matchLabels:
-              {{- include "di.selectorLabels" (dict "ctx" . "component" "server") | nindent 14 }}
-        - podSelector:
-            matchLabels:
-              {{- include "di.selectorLabels" (dict "ctx" . "component" "worker") | nindent 14 }}
-      ports:
-        - protocol: TCP
-          port: 8333
-{{- end }}
 {{- end }}

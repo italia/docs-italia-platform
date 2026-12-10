@@ -53,17 +53,15 @@ app.kubernetes.io/component: {{ .component }}
 {{- if .Values.secrets.existingSecret }}{{ .Values.secrets.existingSecret }}{{ else }}{{ include "di.fullname" . }}{{ end }}
 {{- end }}
 
-{{- define "di.storageService" -}}
-{{- include "di.componentName" (dict "ctx" . "component" "storage") }}
+{{/* PersistentVolumeClaim dei file: storage.existingClaim o quello del chart. */}}
+{{- define "di.filesClaim" -}}
+{{- .Values.storage.existingClaim | default (include "di.componentName" (dict "ctx" . "component" "files")) }}
 {{- end }}
 
 {{/* Contenuto del Secret del chart, usato anche per il checksum dei pod. */}}
 {{- define "di.secretData" -}}
 DATABASE_URL: {{ required "secrets.databaseUrl è obbligatorio" .Values.secrets.databaseUrl | quote }}
 ADMIN_TOKEN: {{ required "secrets.adminToken è obbligatorio" .Values.secrets.adminToken | quote }}
-{{- if .Values.storage.enabled }}
-S3_SECRET_ACCESS_KEY: {{ required "storage.secretKey è obbligatoria con storage.enabled" .Values.storage.secretKey | quote }}
-{{- end }}
 {{- with .Values.secrets.smtpUrl }}
 SMTP_URL: {{ . | quote }}
 {{- end }}
@@ -119,14 +117,8 @@ esistente Helm non vede i valori: conta solo il nome. */}}
 - name: BUILD_PDF
   value: {{ .Values.config.buildPdf | quote }}
 {{- if .Values.storage.enabled }}
-- name: S3_BUCKET
-  value: {{ .Values.storage.bucket | quote }}
-- name: S3_ENDPOINT
-  value: {{ printf "http://%s:8333" (include "di.storageService" .) | quote }}
-- name: S3_REGION
-  value: us-east-1
-- name: S3_ACCESS_KEY_ID
-  value: {{ .Values.storage.accessKey | quote }}
+- name: STORAGE_DIR
+  value: /data
 {{- end }}
 # Bun, Python, Chromium e Java scrivono cache e profili nella home: con il
 # filesystem di sola lettura vanno in /tmp (emptyDir).
@@ -234,14 +226,3 @@ tiene finché gira. */}}
 {{- end }}
 {{- end }}
 
-{{- define "di.np.storage" -}}
-{{- if .Values.storage.enabled }}
-- to:
-    - podSelector:
-        matchLabels:
-          {{- include "di.selectorLabels" (dict "ctx" . "component" "storage") | nindent 10 }}
-  ports:
-    - protocol: TCP
-      port: 8333
-{{- end }}
-{{- end }}

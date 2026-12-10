@@ -25,18 +25,6 @@ spec:
           annotations:
             summary: "Docs Italia: {{ "{{ $labels.deployment }}" }} senza repliche disponibili"
             description: "Il Deployment {{ "{{ $labels.namespace }}/{{ $labels.deployment }}" }} non ha pod pronti da 5 minuti."
-        - alert: DocsItaliaStorageDown
-          expr: |
-            kube_statefulset_status_replicas_ready{namespace="{{ $ns }}", statefulset="{{ $prefix }}-storage"} == 0
-              and
-            kube_statefulset_replicas{namespace="{{ $ns }}", statefulset="{{ $prefix }}-storage"} > 0
-          for: 5m
-          labels:
-            severity: critical
-            service: docs-italia
-          annotations:
-            summary: "Docs Italia: storage S3 non disponibile"
-            description: "SeaweedFS in {{ "{{ $labels.namespace }}" }} non ha repliche pronte da 5 minuti: pubblicazione e download falliscono."
         - alert: DocsItaliaPodRestarting
           expr: |
             increase(kube_pod_container_status_restarts_total{namespace="{{ $ns }}", pod=~"{{ $prefix }}-.*"}[30m]) > 3
@@ -46,15 +34,17 @@ spec:
           annotations:
             summary: "Docs Italia: riavvii ripetuti di {{ "{{ $labels.pod }}" }}"
             description: "Il container {{ "{{ $labels.container }}" }} si è riavviato più di 3 volte in 30 minuti (OOM del worker durante una build?)."
+        {{- if .Values.storage.enabled }}
         - alert: DocsItaliaStorageVolumeFilling
           expr: |
-            kubelet_volume_stats_available_bytes{namespace="{{ $ns }}", persistentvolumeclaim=~"data-{{ $prefix }}-storage-.*"}
-              / kubelet_volume_stats_capacity_bytes{namespace="{{ $ns }}", persistentvolumeclaim=~"data-{{ $prefix }}-storage-.*"} < 0.15
+            kubelet_volume_stats_available_bytes{namespace="{{ $ns }}", persistentvolumeclaim="{{ include "di.filesClaim" . }}"}
+              / kubelet_volume_stats_capacity_bytes{namespace="{{ $ns }}", persistentvolumeclaim="{{ include "di.filesClaim" . }}"} < 0.15
           for: 15m
           labels:
             severity: warning
             service: docs-italia
           annotations:
-            summary: "Docs Italia: volume dello storage oltre l'85%"
+            summary: "Docs Italia: volume dei file oltre l'85%"
             description: "Il PVC {{ "{{ $labels.persistentvolumeclaim }}" }} ha meno del 15% di spazio libero."
+        {{- end }}
 {{- end }}

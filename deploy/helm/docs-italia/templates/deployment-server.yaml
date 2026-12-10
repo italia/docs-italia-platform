@@ -66,9 +66,18 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            {{- if .Values.storage.enabled }}
+            - name: files
+              mountPath: /data
+            {{- end }}
             {{- include "di.secretsStoreMount" . | nindent 12 }}
       volumes:
         {{- include "di.secretsStoreVolume" . | nindent 8 }}
         - name: tmp
           emptyDir:
             sizeLimit: {{ .Values.tmpSizeLimit }}
+        {{- if .Values.storage.enabled }}
+        - name: files
+          persistentVolumeClaim:
+            claimName: {{ include "di.filesClaim" . }}
+        {{- end }}

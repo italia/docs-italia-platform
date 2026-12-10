@@ -70,6 +70,10 @@ spec:
             # Chromium usa /dev/shm per il rendering dei PDF.
             - name: shm
               mountPath: /dev/shm
+            {{- if .Values.storage.enabled }}
+            - name: files
+              mountPath: /data
+            {{- end }}
             {{- include "di.secretsStoreMount" . | nindent 12 }}
       volumes:
         {{- include "di.secretsStoreVolume" . | nindent 8 }}
@@ -80,4 +84,9 @@ spec:
           emptyDir:
             medium: Memory
             sizeLimit: {{ .Values.worker.shmSizeLimit }}
+        {{- if .Values.storage.enabled }}
+        - name: files
+          persistentVolumeClaim:
+            claimName: {{ include "di.filesClaim" . }}
+        {{- end }}
 {{- end }}
