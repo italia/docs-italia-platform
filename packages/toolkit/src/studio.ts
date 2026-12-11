@@ -26,6 +26,7 @@ import { build } from './build.ts';
 import { gitCheckout, gitCommit, gitDiff, gitInfo, gitLog, gitStatus, type GitIdentity } from '@docs-italia/forge';
 import { applyEdits, loadProject, ProjectError, resolveProject, slugify, sourceBlocks, type BlockEdit } from '@docs-italia/myst';
 import { isIgnored, json, readBody, safeJoin, sendFile } from './serve.ts';
+import { PageError, pageMeta, updatePage, type PageDrafts } from './pages.ts';
 
 /** Interfaccia compilata dell'editor (`bun run --cwd apps/editor build`). */
 export const EDITOR_DIST = fileURLToPath(new URL('../../../apps/editor/dist/', import.meta.url));
@@ -225,13 +226,33 @@ export function createStudio(root: string, opts: StudioOptions): StudioInstance 
       const file = `${slugify(title)}.md`;
       const full = srcPath(p, file);
       if (existsSync(full)) throw new HttpError(409, `esiste già ${file}`);
-      writeFileSync(full, `# ${title.trim()}\n\nTesto del capitolo.\n`);
+      const slug = file.replace(/\.md$/, '');
+      writeFileSync(full, `---\ntitle: ${JSON.stringify(title.trim())}\nslug: ${slug}\n---\n\n# ${title.trim()}\n\nTesto del capitolo.\n`);
       const tocFile = join(p.sourceDir, 'toc.json');
       const toc = JSON.parse(readFileSync(tocFile, 'utf8'));
       toc.chapters.push({ file });
       writeFileSync(tocFile, JSON.stringify(toc, null, 2) + '\n');
       logEvent('chapter', { file });
       return { file };
+    },
+    // scheda "Pagina": titolo, descrizione e indirizzo (slug) della pagina
+    'GET /api/page': (_req, url) => {
+      const p = project();
+      const path = url.searchParams.get('path') ?? '';
+      srcPath(p, path);
+      return { ...pageMeta(root, path, readerWith(p)), hasDraft: Boolean(getDraft(path)) };
+    },
+    'PUT /api/page': async (req) => {
+      const { path, title, description, slug } = await readBody(req);
+      srcPath(project(), String(path ?? ''));
+      const drafts: PageDrafts = {
+        has: (f) => Boolean(getDraft(f)),
+        list: () => db.prepare('select path, content from drafts').all() as Array<{ path: string; content: string }>,
+        update: (f, content) => void db.prepare('update drafts set content = ?, updated_at = ? where path = ?').run(content, new Date().toISOString(), f),
+      };
+      const r = updatePage(root, { path, title, description, slug }, drafts);
+      logEvent('page', { from: path, to: r.path, renamed: r.renamed });
+      return r;
     },
     'PUT /api/toc': async (req) => {
       const { chapters } = await readBody(req);
@@ -303,7 +324,7 @@ export function createStudio(root: string, opts: StudioOptions): StudioInstance 
       if (/^\/(api|files|sito)\//.test(path)) throw new HttpError(404, 'non trovato');
       return false;
     } catch (e) {
-      const status = e instanceof HttpError ? e.status : e instanceof ProjectError ? 422 : 500;
+      const status = e instanceof HttpError || e instanceof PageError ? e.status : e instanceof ProjectError ? 422 : 500;
       json(res, status, { error: (e as Error).message, problems: e instanceof ProjectError ? e.problems : undefined });
       return true;
     }

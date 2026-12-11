@@ -24,12 +24,15 @@ export function projectFile(sourceDir: string, target: string): boolean {
   const real = realpathSync(file);
   return real.startsWith(root + sep) && statSync(real).isFile();
 }
-import type { GenericNode, InventoryEntry, PageInfo, PageView, Problem, SectionView } from '@docs-italia/schema';
+import type { GenericNode, InventoryEntry, PageFrontmatter, PageInfo, PageView, Problem, SectionView } from '@docs-italia/schema';
 import { parseMyst } from './myst.ts';
+import { isFrontmatterNode, readFrontmatter } from './frontmatter.ts';
 import type { Project } from './project.ts';
 
 export interface ResolvedPage extends PageInfo, PageView {
   source: string;
+  /** frontmatter della pagina (vuoto se non c'è) */
+  frontmatter: PageFrontmatter;
   /** ancore presenti nella pagina */
   anchors: Set<string>;
 }
@@ -40,6 +43,8 @@ export interface ResolvedDoc {
   inventory: Record<string, InventoryEntry>;
   assets: Set<string>;
   problems: Problem[];
+  /** indirizzi vecchi → slug attuale, già risolti (niente catene) */
+  redirects: Record<string, string>;
 }
 
 export type SourceReader = (file: string) => string;
@@ -128,6 +133,17 @@ function firstPass(project: Project, info: PageInfo, read: SourceReader, problem
   const parsed = parseMyst(source, file);
   problems.push(...parsed.problems);
   const tree = parsed.tree as GenericNode;
+  // frontmatter: metadati della pagina, fuori dal contenuto
+  const fm = readFrontmatter(source, file);
+  problems.push(...fm.problems);
+  if (fm.lines && isFrontmatterNode(tree.children?.[0], source)) tree.children = tree.children!.slice(1);
+  const base = info.slug.split('/').pop()!;
+  if (fm.data.slug && fm.data.slug !== base && info.file !== project.toc.root) {
+    problems.push({ level: 'avviso', file, line: 1, code: 'frontmatter-slug', message: `lo slug del frontmatter ("${fm.data.slug}") non corrisponde al nome del file ("${base}"): l'indirizzo pubblicato usa il nome del file` });
+  }
+  if (fm.data.description && fm.data.description.length > 200) {
+    problems.push({ level: 'avviso', file, line: 1, code: 'frontmatter-description', message: `descrizione di ${fm.data.description.length} caratteri: i motori di ricerca ne mostrano circa 160` });
+  }
   tree.children = lift(tree.children ?? [], file, problems);
 
   const anchors = new Set<string>();
@@ -278,7 +294,18 @@ function firstPass(project: Project, info: PageInfo, read: SourceReader, problem
 
   // le pagine stanno in uno spazio di nomi separato: una pagina "approfondimento" non è un'etichetta
   inventory[`doc:${info.slug}`] = { page: info.slug, anchor: '', title, number: info.number, kind: 'page' };
-  return { ...info, title, tree, sections, footnotes: footnotes.filter((f) => f.enumerator), source, anchors };
+  return {
+    ...info,
+    title,
+    ...(fm.data.description ? { description: fm.data.description } : {}),
+    ...(fm.data.title ? { metaTitle: fm.data.title } : {}),
+    frontmatter: fm.data,
+    tree,
+    sections,
+    footnotes: footnotes.filter((f) => f.enumerator),
+    source,
+    anchors,
+  };
 }
 
 function secondPass(page: ResolvedPage, doc: ResolvedDoc) {
@@ -373,9 +400,54 @@ export function resolveProject(project: Project, read: SourceReader): ResolvedDo
   const problems: Problem[] = [...project.problems];
   const inventory: Record<string, InventoryEntry> = {};
   const pages = project.pages.map((p) => firstPass(project, p, read, problems, inventory));
-  const doc: ResolvedDoc = { project, pages, inventory, assets: new Set(), problems };
+  const redirects = resolveRedirects(project, pages, problems);
+  const doc: ResolvedDoc = { project, pages, inventory, assets: new Set(), problems, redirects };
   for (const p of pages) secondPass(p, doc);
   return doc;
+}
+
+/**
+ * Redirect del documento: quelli scritti in toc.json ("redirects") più gli
+ * slug precedenti di ogni pagina (frontmatter "previous_slugs"), che puntano
+ * alla pagina stessa. Le catene (a → b → c) diventano a → c; un indirizzo che
+ * oggi è di nuovo una pagina non si reindirizza.
+ */
+function resolveRedirects(project: Project, pages: ResolvedPage[], problems: Problem[]): Record<string, string> {
+  const tocFile = 'toc.json';
+  const slugs = new Set(pages.map((p) => p.slug));
+  const raw = new Map<string, { to: string; file: string }>();
+  const add = (from: string, to: string, file: string) => {
+    const prev = raw.get(from);
+    if (prev && prev.to !== to) {
+      problems.push({ level: 'errore', file, code: 'redirect-conflict', message: `l'indirizzo "${from}" è reindirizzato sia a "${prev.to}" (${prev.file}) sia a "${to}"` });
+      return;
+    }
+    raw.set(from, { to, file });
+  };
+  for (const [from, to] of Object.entries(project.toc.redirects ?? {})) add(from, to, tocFile);
+  for (const p of pages) {
+    const dir = p.slug.includes('/') ? p.slug.slice(0, p.slug.lastIndexOf('/') + 1) : '';
+    for (const old of p.frontmatter.previous_slugs ?? []) add(`${dir}${old}`, p.slug, p.file);
+  }
+  const out: Record<string, string> = {};
+  for (const [from, { to, file }] of raw) {
+    if (slugs.has(from)) {
+      problems.push({ level: 'avviso', file, code: 'redirect-shadowed', message: `l'indirizzo "${from}" è di nuovo una pagina: il redirect verso "${to}" non vale più (toglilo)` });
+      continue;
+    }
+    let target = to;
+    const seen = new Set([from]);
+    while (!slugs.has(target) && raw.has(target) && !seen.has(target)) {
+      seen.add(target);
+      target = raw.get(target)!.to;
+    }
+    if (!slugs.has(target)) {
+      problems.push({ level: 'errore', file, code: 'redirect-target', message: `il redirect da "${from}" porta a "${to}", che non è una pagina del documento` });
+      continue;
+    }
+    out[from] = target;
+  }
+  return out;
 }
 
 /** Lettore che legge dal disco. */

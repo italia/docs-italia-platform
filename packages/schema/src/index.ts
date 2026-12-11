@@ -114,6 +114,9 @@ export const parseProjectsSettings = (text: string, file = 'projects_settings.ym
 // toc.json
 // ---------------------------------------------------------------------------
 
+/** Percorso di una pagina senza ".md": "capitoli/introduzione". */
+export const PAGE_PATH_RE = /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/;
+
 export interface TocEntry {
   file?: string;
   title?: string;
@@ -151,10 +154,49 @@ export const TocSchema = z
      * documenti linkano (es. istruzioni_consultazione.html).
      */
     hidden: z.array(z.string().regex(/\.md$/, 'le voci di "hidden" devono essere file .md')).optional(),
+    /**
+     * Indirizzi di pagine rinominate o tolte: slug vecchio → slug nuovo, senza
+     * ".md" (es. "capitoli/vecchio": "capitoli/nuovo"). Il sito risponde al
+     * vecchio indirizzo con un redirect permanente. Lo studio li aggiorna da
+     * solo quando si rinomina una pagina.
+     */
+    redirects: z
+      .record(
+        z.string().regex(PAGE_PATH_RE, 'le chiavi di "redirects" sono slug di pagina senza .md'),
+        z.string().regex(PAGE_PATH_RE, 'i valori di "redirects" sono slug di pagina senza .md'),
+      )
+      .optional(),
   })
   .strict();
 
 export type Toc = z.infer<typeof TocSchema>;
+
+// ---------------------------------------------------------------------------
+// Frontmatter delle pagine
+// ---------------------------------------------------------------------------
+
+/** Slug scelto per una pagina nuova o rinominata: minuscole, cifre e trattini. */
+export const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/**
+ * Blocco YAML in cima a una pagina MyST (`---` … `---`). I campi sono quelli
+ * di MyST (title, description) più lo slug e la sua storia. Gli altri campi
+ * restano come sono.
+ */
+export const PageFrontmatterSchema = z
+  .object({
+    /** titolo della pagina per i motori di ricerca; lo studio lo tiene uguale al titolo # */
+    title: z.string().trim().min(1, 'il titolo non può essere vuoto').optional(),
+    /** descrizione della pagina per i motori di ricerca (meta description) */
+    description: z.string().trim().optional(),
+    /** ultima parte dell'indirizzo della pagina: deve coincidere con il nome del file */
+    slug: z.string().regex(SLUG_RE, 'lo slug può avere solo minuscole, cifre e trattini').optional(),
+    /** slug usati in passato, dal più recente: il sito li reindirizza alla pagina */
+    previous_slugs: z.array(z.string().regex(/^[A-Za-z0-9._-]+$/, 'slug precedente non valido')).optional(),
+  })
+  .passthrough();
+
+export type PageFrontmatter = z.infer<typeof PageFrontmatterSchema>;
 
 // ---------------------------------------------------------------------------
 // Validazione con messaggi in italiano
@@ -235,6 +277,10 @@ export interface PageView {
   depth: number;
   /** pagina fuori dall'indice (toc.json, "hidden") */
   hidden?: boolean;
+  /** descrizione per i motori di ricerca (frontmatter "description") */
+  description?: string;
+  /** titolo per i motori di ricerca (frontmatter "title"), se c'è */
+  metaTitle?: string;
   tree: GenericNode;
   sections: SectionView[];
   footnotes: GenericNode[];
@@ -256,6 +302,10 @@ export interface PageInfo {
   parent?: string;
   /** pagina fuori dall'indice (toc.json, "hidden"): pubblicata, ma non in navigazione, pagina singola e PDF */
   hidden?: boolean;
+  /** descrizione per i motori di ricerca (frontmatter "description") */
+  description?: string;
+  /** titolo per i motori di ricerca (frontmatter "title"), se c'è */
+  metaTitle?: string;
 }
 
 export interface InventoryEntry {
@@ -298,6 +348,8 @@ export interface Manifest {
   toolkit: string;
   generatedAt: string;
   pages: PageInfo[];
+  /** indirizzi vecchi delle pagine → slug attuale (toc.json "redirects" e frontmatter "previous_slugs") */
+  redirects?: Record<string, string>;
   downloads: Record<string, string>;
   files: Array<{ path: string; bytes: number; sha256: string }>;
 }

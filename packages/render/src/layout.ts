@@ -117,14 +117,14 @@ function singleContext(doc: DocView, page: PageView, mode: 'single' | 'print', p
 
 const ic = (name: string, cls = 'size-5') => icon(name as any, `${cls} shrink-0 fill-current`);
 
-function head(doc: DocView, title: string, css: string, extra = '', cssAttrs = ''): string {
+function head(doc: DocView, title: string, css: string, extra = '', cssAttrs = '', description = doc.description): string {
   return `<!DOCTYPE html>
 <html lang="${escapeAttr(doc.language)}" data-theme="${escapeAttr(doc.theme ?? THEME)}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${escapeHtml(title)}</title>
-<meta name="description" content="${escapeAttr(doc.description)}" />
+<meta name="description" content="${escapeAttr(description)}" />
 <meta name="generator" content="docs-italia toolkit (PoC)" />
 <link rel="stylesheet" href="${escapeAttr(css)}"${cssAttrs} />
 ${extra}</head>
@@ -261,7 +261,9 @@ export function renderSitePage(doc: DocView, page: PageView, opts: SiteOptions):
 <p><a class="ita-btn ita-btn-primary ita-btn-outline" href="${escapeAttr(relative(file, 'pagina-singola.html'))}">${ic('it-list')}<span>Leggi in una sola pagina</span></a></p>`
     : '';
 
-  const html = `${head(doc, isRoot ? doc.name : `${page.title} — ${doc.name}`, relative(file, opts.css))}<body>
+  // titolo e descrizione per i motori di ricerca: dal frontmatter della pagina, se ci sono
+  const metaTitle = page.metaTitle ?? page.title;
+  const html = `${head(doc, isRoot ? doc.name : `${metaTitle} — ${doc.name}`, relative(file, opts.css), '', '', page.description || doc.description)}<body>
 ${skiplinks({ links: [{ label: 'Vai al contenuto', href: '#main' }, { label: "Vai all'indice del documento", href: '#indice' }] })}
 ${siteHeader(doc, home)}
 ${banner(doc)}
@@ -432,4 +434,29 @@ export function renderPreview(page: PageView, assetBase: string): string {
     assetHref: (path) => `${assetBase}${path}`,
   };
   return `<article class="di-prose">${renderNodes(page.tree.children, ctx)}${renderFootnotes(page.footnotes, ctx)}</article>`;
+}
+
+/**
+ * Pagina di reindirizzamento del sito statico, al vecchio indirizzo di una
+ * pagina rinominata (toc.json "redirects"). Sul sito dell'istanza il redirect è
+ * un 301; qui, senza server, basta un meta refresh con il canonico.
+ */
+export function renderRedirect(doc: DocView, from: string, to: string): { file: string; html: string } {
+  const file = pageFile(doc, from);
+  const target = relative(file, pageFile(doc, to));
+  const html = `<!DOCTYPE html>
+<html lang="${escapeAttr(doc.language)}">
+<head>
+<meta charset="utf-8" />
+<title>Pagina spostata — ${escapeHtml(doc.name)}</title>
+<meta name="robots" content="noindex" />
+<link rel="canonical" href="${escapeAttr(target)}" />
+<meta http-equiv="refresh" content="0; url=${escapeAttr(target)}" />
+</head>
+<body>
+<p>Questa pagina è stata spostata: <a href="${escapeAttr(target)}">vai al nuovo indirizzo</a>.</p>
+</body>
+</html>
+`;
+  return { file, html };
 }

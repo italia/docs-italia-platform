@@ -159,6 +159,20 @@ describe('studio desktop', () => {
     expect((await send('POST', '/api/workspace/new', { name: '  ' })).status).toBe(400);
   });
 
+  test('scheda Pagina: lettura, rinomina con redirect, bozza che blocca', async () => {
+    const docs = (await get('/api/workspace')).body.documents as Array<{ id: string; name: string }>;
+    const nuovo = docs.find((d) => d.name === 'Linee guida sull’accessibilità')!.id;
+    const m = await get(`/d/${nuovo}/api/page?path=${encodeURIComponent('capitoli/avvisi-e-riquadri.md')}`);
+    expect(m.body).toMatchObject({ base: 'avvisi-e-riquadri', title: 'Avvisi e riquadri', hasDraft: false });
+    const r = await send('PUT', `/d/${nuovo}/api/page`, { path: 'capitoli/avvisi-e-riquadri.md', title: 'Avvisi', description: 'Note e avvertenze.', slug: 'avvisi' });
+    expect(r.body).toMatchObject({ path: 'capitoli/avvisi.md', renamed: true });
+    const p = await get(`/d/${nuovo}/api/project`);
+    expect(p.body.pages.map((x: { file: string }) => x.file)).toContain('capitoli/avvisi.md');
+    const f = await get(`/d/${nuovo}/api/file?path=capitoli/avvisi.md`);
+    await send('PUT', `/d/${nuovo}/api/draft`, { path: 'capitoli/avvisi.md', content: f.body.content + '\nBozza.\n', baseHash: f.body.hash });
+    expect((await send('PUT', `/d/${nuovo}/api/page`, { path: 'capitoli/avvisi.md', title: 'Altro', description: '', slug: 'avvisi' })).status).toBe(409);
+  });
+
   test('interfaccia servita alla radice', async () => {
     const r = await fetch(w.url);
     expect([200, 503]).toContain(r.status);

@@ -1,5 +1,7 @@
 # Nuovo Docs Italia — piano
 
+Versione 8 · 11 dicembre 2026 — editor visuale come interfaccia principale, MyST solo come formato di salvataggio (5.3); frontmatter delle pagine e redirect (3.4, 3.7); studio desktop (5.7)
+
 Versione 7 · 11 dicembre 2026 — priorità al passaggio dal sito attuale al nuovo (sezione 0, con l'elenco dei task)
 
 Versione 6 · 17 novembre 2026 — adottato MyST; aggiunti RAG e server MCP; risultati del PoC del toolkit (sezione 12); dashboard di amministrazione (6.6)
@@ -293,6 +295,7 @@ Regole, per non avere due fonti di verità:
 - Ogni file è una pagina nella vista a capitoli. La vista a pagina singola concatena i file nell'ordine della `toc`.
 - La build segnala come errore un file `.md` non elencato e una voce che punta a un file inesistente.
 - `numfig: true` mostra il numero nelle didascalie ("Figura 2.1"); senza, figure e tabelle sono numerate solo per `{numref}`. Una voce con `numbered: false` (ad esempio gli allegati) resta senza numero anche in un indice numerato. Entrambi aggiunti nel monorepo (12.7).
+- `redirects`: indirizzi di pagine rinominate o tolte, da slug vecchio a slug nuovo senza `.md` (`"capitoli/vecchio": "capitoli/nuovo"`). Il sito risponde al vecchio indirizzo con un 301; il sito statico della build ci mette una pagina di rimando. Lo studio li scrive da solo quando si rinomina una pagina (3.7), senza catene. **Fatto** (11 dicembre 2026).
 
 ### 3.5 `document_settings.yml` esteso
 
@@ -328,6 +331,26 @@ Fattibile, con tre condizioni:
 2. **Le estensioni di Docs Italia** (`forum`, `plantuml`, ruoli RFC e HTTP, `only`) vanno scritte due volte: come plugin Sphinx per l'RST e come plugin `myst-parser` per il MyST. Sono poche e piccole.
 3. **La conversione da RST a MyST è facoltativa e per documento.** Si fa dall'AST e si verifica che il MyST risultante, riletto, dia lo stesso AST. Va proposta ai documenti attivi, non imposta a tutti. **Il PoC ha mostrato che `myst-to-md` da solo non basta**: perde le opzioni delle direttive (`:alt:`, `:align:`, `:class:`) e riscrive le recinzioni; solo 1 file su 8 torna identico. Serve un serializzatore proprio per le direttive.
 4. **Il convertitore deve gestire i casi trovati nel PoC** e produrre un rapporto per documento da far rivedere a chi lo cura: file iniettati dalla piattaforma (`banner.rst`, `glossario.rst`), link tra capitoli scritti come URL HTML, classi del tema attuale nel contenuto (`admonition-example display-page`), formattazione al posto della semantica (didascalie in `*…*`).
+
+### 3.7 Frontmatter delle pagine (decisione presa, fatto)
+
+Ogni pagina può cominciare con un blocco YAML (il frontmatter di MyST). Lo studio lo scrive e lo tiene aggiornato; chi lavora a mano lo trova in cima al file.
+
+```yaml
+---
+title: Presentare la richiesta
+description: Come si presenta la richiesta e quali documenti servono.
+slug: presentare-la-richiesta
+previous_slugs: [richiesta, domanda]
+---
+```
+
+- `title`: titolo per i motori di ricerca (`<title>`). Lo studio lo tiene uguale al titolo `#`, che resta obbligatorio ed è quello dell'indice.
+- `description`: meta description della pagina. Prima tutte le pagine di un documento avevano quella del documento; ora vale quella della pagina, se c'è.
+- `slug`: ultima parte dell'indirizzo, generata dal titolo con `slugify`. Deve coincidere con il nome del file, che resta la fonte di verità: il controllo segnala la differenza.
+- `previous_slugs`: tutti gli slug usati in passato, dal più recente. Il sito li reindirizza alla pagina insieme ai `redirects` di `toc.json`: anche dopo più rinomine (a → b → c) ogni indirizzo vecchio porta alla pagina, senza catene, e la storia resta nel file anche se `toc.json` venisse riscritto.
+
+Nel codice: `packages/myst/src/frontmatter.ts` (lettura e scrittura che conserva commenti e campi sconosciuti), redirect risolti in `resolveProject`, rinomina in `packages/toolkit/src/pages.ts`, specifica in `spec/capitoli/myst.md` e `spec/capitoli/indice.md`. Il frontmatter non è contenuto: non compare nel sito, nel PDF, nell'EPUB e nei blocchi dell'editor visuale.
 
 ---
 
@@ -400,6 +423,8 @@ La GitHub Action è riusabile: un repository la aggiunge con un file di poche ri
 | Archiviate | Fotografia del sito attuale | Stesso URL di oggi |
 
 Per i repository che oggi hanno branch chiamati `versione-corrente`, `versione-attuale` o simili, l'importazione mantiene lo slug attuale come alias, così gli URL non cambiano.
+
+**Da discutere: redirect e versioni.** I redirect delle pagine rinominate (3.7) stanno nel pacchetto di ogni versione e valgono dentro quella versione: se una pagina cambia nome nella 2.0, `/…/2.0/vecchio.html` porta alla pagina nuova, e anche `/…/stabile/vecchio.html` quando `stabile` punta alla 2.0, mentre la 1.0 resta com'era. Restano da decidere: cosa fa il sito quando una pagina esiste in una versione e non in un'altra (cambio di versione dal menu, link dalla versione ritirata), se la dashboard deve mostrare e gestire i redirect, e come si combinano con la tabella dei redirect dell'istanza (task E2).
 
 ### 4.5 PDF ed EPUB
 
@@ -494,6 +519,25 @@ Il PoC ha confermato che non c'è alternativa. Rigenerando un capitolo semplice 
 **Editor visuale, prima versione** (`apps/editor/src/visual/`, `applyEdits` in `packages/myst/src/serialize.ts`): nello studio, accanto a "Sorgente", la vista "Visuale" mostra la pagina come blocchi resi come nel sito. Un clic apre il blocco nell'editor adatto: testo (paragrafi, titoli, elenchi, citazioni) con Tiptap, avvisi (tipo, titolo, testo), figure (immagine con i percorsi relativi alla pagina, testo alternativo, didascalia, etichetta), tabelle Markdown e `list-table` (griglia, righe e colonne), codice, etichette; tutto il resto si modifica come sorgente del solo blocco. Riferimenti con ricerca tra le etichette (`{ref}`, `{numref}` per figure e tabelle), link a pagine del documento. Ruoli, riferimenti e note dentro il testo sono pastiglie che tornano identiche. Inserimento, spostamento (con il testo originale), eliminazione, annullamento; le modifiche passano dalle bozze e dall'anteprima come quelle nel sorgente. Fedeltà: i blocchi non aperti restano byte per byte; un blocco di testo aperto e chiuso senza modifiche torna identico nel 99,5% dei 36.004 blocchi di testo dei 98 documenti locali convertiti. Le differenze rimaste, esaminate per categoria, sono forme equivalenti (una "\\" protetta, il rientro delle righe di continuazione, asterischi letterali protetti, due link adiacenti allo stesso indirizzo fusi in uno): nessuna perdita di contenuto nei casi esaminati. Misurando sono emerse e sono state corrette: nel serializzatore, le serie di trattini bassi (i campi da compilare dei moduli diventavano corsivo), i grassetti adiacenti, gli URL con lettere accentate e il `spread` degli elenchi nei blocchi; nel convertitore, le etichette oltre i 100 caratteri (MyST le leggeva come testo) e le righe vuote `|` usate per spaziare (diventavano una "\\" visibile). Provato con Playwright sul documento di esempio e su `lg-io-docs` convertito (16 pagine, 419 blocchi).
 
 Per l'RST non è previsto un editor visuale: il costo di una serializzazione RST affidabile non è giustificato quando esiste la strada della conversione a MyST.
+
+**Direzione decisa l'11 dicembre 2026.** La prima versione è a metà strada: si apre sul sorgente, lavora a blocchi da cliccare uno per uno, e per figure e tabelle chiede ancora conoscenze che il pubblico dell'editor non ha. Con Sphinx e l'RST il problema non era il formato ma il fatto che l'interfaccia di scrittura fosse il formato. Quindi:
+
+- **MyST resta il formato di salvataggio e sparisce dalla vista.** Conserva revisione con diff e pull request, conversione dei documenti RST, un solo AST per sito, PDF, EPUB e RAG, e chi è tecnico continua a lavorare a mano. Salvare il JSON di ProseMirror o HTML romperebbe tutto questo.
+- **L'editor visuale è l'interfaccia principale**: si apre in visuale, il sorgente è un'opzione "avanzata".
+- **Un capitolo alla volta**, con l'indice a lato (come le schede di un documento). Una vista con tutto il documento modificabile in una sola pagina per ora non serve.
+- **Un unico documento Tiptap per capitolo**, non più blocchi da aprire: ogni nodo ricorda il testo MyST da cui viene, al salvataggio si riscrivono solo i blocchi modificati (`applyEdits`), e ciò che l'editor non sa gestire (direttive rare, tabelle con celle unite) diventa un'isola non modificabile con anteprima e "modifica avanzata".
+- **Strumenti di inserimento** dalla barra e dal menu `/`: tabella (griglia, intestazione, didascalia; Markdown o `list-table` scelto dall'editor), figura (trascinata dal computer, copiata in `images/`, testo alternativo obbligatorio, didascalia), avvisi, note a piè di pagina, rimandi e termini del glossario scelti da un elenco.
+- **Rimandi solo con etichette** (`{ref}`, `{numref}`), mai con percorsi di file: spostare e rinominare non rompe nulla.
+- **Struttura gestita dall'editor**: nuovo capitolo, spostamento nell'indice, "dividi il capitolo da qui", "sposta la sezione in un altro capitolo", rinomina (scheda "Pagina", fatta).
+- **Incolla da Word e Google Docs** convertito pulito, poi importazione di `.docx`.
+- **Problemi segnalati dove si scrive** (immagine senza testo alternativo sottolineata), non solo nella scheda "Problemi".
+- **Parole da redazione**: "salva una versione", "proponi le modifiche", "pubblica" al posto di commit, branch e pull request.
+- **Tiptap resta** (ProseMirror si adatta all'AST di MyST; tabelle, trascinamento, menu `/` e collaborazione con Yjs per l'editor ospitato). Lexical non darebbe un vantaggio chiaro.
+- **Prove con 3–5 redattori veri** (AgID, Dipartimento, INGV) su compiti precisi, prima di considerare l'editor pronto.
+
+Ordine proposto: (1) visuale come modo predefinito e parole da redazione; (2) editor continuo con isole; (3) strumenti di inserimento; (4) incolla da Word e Google Docs, poi `.docx`; (5) prove con i redattori. Va contro la sezione 0, che mette l'editor in attesa: si decide quanto anticipare.
+
+**Scheda "Pagina" (fatto, 11 dicembre 2026).** Nella colonna di destra dello studio, sulla pagina aperta: titolo (riga `#` e frontmatter insieme), descrizione per i motori di ricerca, indirizzo della pagina con "Genera dal titolo". Cambiare l'indirizzo rinomina il file nella stessa cartella, aggiorna `toc.json`, riscrive i link al vecchio file nelle altre pagine e nelle bozze, aggiunge lo slug vecchio a `previous_slugs` e il redirect in `toc.json` (3.7). La pagina iniziale non si rinomina; con modifiche non salvate la scheda è bloccata. "Nuovo capitolo" e il modello di documento scrivono già il frontmatter.
 
 ### 5.4 Git
 
@@ -925,6 +969,8 @@ Prese:
 - **MyST** è il formato Markdown di Docs Italia (16 novembre 2026).
 - **RAG e server MCP** fanno parte del progetto (16 novembre 2026).
 - **Interfaccia: solo il tema predefinito `italia-original`** di Italia Tailwind UI, per ora (16 novembre 2026).
+- **Editor: MyST solo come formato di salvataggio**, editor visuale come interfaccia principale, un capitolo alla volta (5.3, 11 dicembre 2026).
+- **Frontmatter delle pagine** con `title`, `description`, `slug` e `previous_slugs`, e `redirects` in `toc.json` (3.4, 3.7, 11 dicembre 2026).
 
 Da prendere:
 
@@ -1068,7 +1114,7 @@ Dal banco di prova:
 3. ~~Banco di prova esteso.~~ **Fatto** (12.7, `inventario/banco-esteso.md`): 201 versioni su 205. Gli errori rimasti sono quasi tutti nei sorgenti, rotti anche sul sito attuale: ancore di Word (`_bookmark…`, `_Toc…`, 58 solo in `gl-acquisition-and-reuse-software-for-pa-docs`), immagini assenti dal repository (`design-comuni-docs`, 13 per versione; `dati-semantic-guida-ndc-docs`, 12), link a pagine rimosse. Tabelle con celle unite: 43 nel corpus completo (passo 4). Da aggiornare nell'inventario le 4 versioni che non esistono più. Demo ripopolata con tutti i repository dell'inventario (229 versioni su 93 documenti, tutti i 245 URL dell'inventario rispondono); ne sono uscite due correzioni: nomi di file con ".." (`…culturale..rst`) rifiutati come percorsi non validi, e la lingua dei documenti in inglese, che la piattaforma attuale teneva in Read the Docs e non nel repository (ora viene dall'inventario e la sincronizzazione la conserva).
 4. Chiarire i riferimenti rimasti in `eid-wallet-it-docs` e le celle unite delle tabelle (11 tabelle, unione persa nella conversione).
 5. Confronto del PDF di Paged.js con il LaTeX attuale sui documenti con più `only:: format_latex` (51 blocchi scartati nella conversione).
-6. ~~Editor visuale (fase 8).~~ **Prima versione fatta** (5.3, 12.7). Restano: caricamento delle immagini dalla figura, rinomina di un'etichetta con aggiornamento dei riferimenti, editor dedicati per note a piè di pagina, liste di definizioni, glossario e `forum_italia` (oggi sorgente), trascinamento dei blocchi, editor ospitato (5.6).
+6. ~~Editor visuale (fase 8).~~ **Prima versione fatta** (5.3, 12.7); **direzione decisa** l'11 dicembre 2026 (5.3: visuale come interfaccia principale, editor continuo con isole, strumenti di inserimento, incolla da Word). Fatte la scheda "Pagina" e la rinomina con redirect (3.7). Restano: caricamento delle immagini dalla figura, rinomina di un'etichetta con aggiornamento dei riferimenti, editor dedicati per note a piè di pagina, liste di definizioni, glossario e `forum_italia` (oggi sorgente), trascinamento dei blocchi, editor ospitato (5.6).
 7. ~~Aprire le segnalazioni a Italia Tailwind UI.~~ **Fatto**: le modifiche (`docs/proposte-docs-italia-platform.md` nel repository della libreria) sono uscite nella 0.3.0, adottata: `italia.css` importa `original.css` (niente più file generato), le recipes ricevono il testo senza escape (lo fanno loro). Da valutare: `ita-prose` della libreria al posto di `packages/render/src/prose.css`, e le icone delle recipes negli EPUB, ora XHTML valido.
 8. Server (fase 3), da completare: anteprime delle pull request, versioni archiviate, prova di `GitHubForge` su GitHub e di una GitHub Action vera che invia il pacchetto, istanza completa in `deploy/compose`.
 9. Sito (fase 4), da completare: versioni archiviate (dipendono dalla fotografia, fase 0), pagine istituzionali come documenti MyST dell'istanza, confronto visivo con il sito attuale, verifica di accessibilità. **Fatti**: sitemap (`/sitemap.xml`, pagine della versione predefinita con il nome vero della versione; 839 URL sui dati della demo) e `robots.txt`; URL canonici con `SITE_URL` (l'alias `stabile` punta alla versione vera); pagina "versione ritirata" con stato 410, `noindex` e link alla stessa pagina della versione predefinita se esiste (anche i download rispondono 410).

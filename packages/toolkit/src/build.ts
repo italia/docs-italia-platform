@@ -12,7 +12,7 @@ import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, sep } from 'node:path';
 import { zipSync, type Zippable } from 'fflate';
-import { pagedCss, renderPrint, renderSinglePage, renderSitePage, type DocView } from '@docs-italia/render';
+import { pagedCss, renderPrint, renderRedirect, renderSinglePage, renderSitePage, type DocView } from '@docs-italia/render';
 import { BUNDLE_SCHEMA_VERSION, type Manifest, type Problem } from '@docs-italia/schema';
 import { buildCss } from './css.ts';
 import { buildEpub, epubcheck, htmlToPdf, type PdfEngine } from '@docs-italia/export';
@@ -155,6 +155,12 @@ export async function build(root: string, opts: BuildOptions = {}): Promise<Buil
       }
       const single = renderSinglePage(view, siteOpts);
       writeFileSync(join(htmlDir, single.file), single.html);
+      // vecchi indirizzi delle pagine rinominate
+      for (const [from, to] of Object.entries(doc.redirects)) {
+        const r = renderRedirect(view, from, to);
+        mkdirSync(dirname(join(htmlDir, r.file)), { recursive: true });
+        writeFileSync(join(htmlDir, r.file), r.html);
+      }
       for (const a of doc.assets) {
         mkdirSync(dirname(join(htmlDir, a)), { recursive: true });
         cpSync(join(project.sourceDir, a), join(htmlDir, a));
@@ -235,9 +241,10 @@ export async function build(root: string, opts: BuildOptions = {}): Promise<Buil
         writeFileSync(join(b, rel), JSON.stringify(data, null, 1) + '\n');
       };
       json('metadata.json', project.settings);
-      json('toc.json', { caption: project.toc.caption, numbered: project.toc.numbered, pages: doc.pages.map(({ file, slug, title, number, depth, parent, hidden }) => ({ file, slug, title, number, depth, parent, hidden })) });
+      const pageList = doc.pages.map(({ file, slug: s, title, number, depth, parent, hidden, description, metaTitle }) => ({ file, slug: s, title, number, depth, parent, hidden, description, metaTitle }));
+      json('toc.json', { caption: project.toc.caption, numbered: project.toc.numbered, pages: pageList, redirects: doc.redirects });
       json('inventory.json', doc.inventory);
-      for (const p of doc.pages) json(`pages/${p.slug}.json`, { slug: p.slug, file: p.file, title: p.title, number: p.number, hidden: p.hidden, sections: p.sections, footnotes: p.footnotes, tree: p.tree });
+      for (const p of doc.pages) json(`pages/${p.slug}.json`, { slug: p.slug, file: p.file, title: p.title, number: p.number, hidden: p.hidden, description: p.description, metaTitle: p.metaTitle, sections: p.sections, footnotes: p.footnotes, tree: p.tree });
       writeFileSync(join(b, 'search.jsonl'), searchRecords(doc).map((r) => JSON.stringify(r)).join('\n') + '\n');
       writeFileSync(join(b, 'chunks.jsonl'), chunks(doc, (p, a) => pageHref(doc, p, a)).map((r) => JSON.stringify(r)).join('\n') + '\n');
       for (const a of doc.assets) {
@@ -257,7 +264,8 @@ export async function build(root: string, opts: BuildOptions = {}): Promise<Buil
         format: 'myst',
         toolkit: TOOLKIT_VERSION,
         generatedAt: new Date().toISOString(),
-        pages: doc.pages.map(({ file, slug: s, title, number, depth, parent, hidden }) => ({ file, slug: s, title, number, depth, parent, hidden })),
+        pages: pageList,
+        redirects: doc.redirects,
         downloads: Object.fromEntries(Object.entries(downloads).map(([k, v]) => [k, v!])),
         files,
       };

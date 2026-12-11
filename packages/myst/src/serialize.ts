@@ -12,6 +12,7 @@
 import type { GenericNode } from '@docs-italia/schema';
 import { parseMyst } from './myst.ts';
 import { liftDirectives } from './resolve.ts';
+import { frontmatterLines } from './frontmatter.ts';
 
 const INLINE = new Set(['text', 'emphasis', 'strong', 'inlineCode', 'link', 'image', 'break', 'footnoteReference', 'crossReference', 'inlineMath', 'subscript', 'superscript', 'abbreviation', 'html']);
 const ADMONITION_KINDS = new Set(['note', 'tip', 'hint', 'important', 'attention', 'caution', 'warning', 'danger', 'error', 'seealso']);
@@ -421,8 +422,10 @@ function fixSpread(nodes: GenericNode[], lines: string[]) {
 export function sourceBlocks(source: string, file = 'file.md'): SourceBlock[] {
   const lines = source.split('\n');
   const raw = parseMyst(source, file).tree.children ?? [];
+  // il frontmatter non è un blocco: si modifica dalla scheda della pagina
+  const head = frontmatterLines(source);
   const blocks: SourceBlock[] = raw
-    .filter((n: GenericNode) => n.position)
+    .filter((n: GenericNode) => n.position && n.position.start.line > head)
     .map((n: GenericNode) => {
       let start: number = n.position.start.line;
       let end: number = n.position.end.line;
@@ -522,7 +525,13 @@ export function applyEdits(source: string, blocks: SourceBlock[], edits: BlockEd
     const extra = (after.get(i) ?? []).flatMap((t) => ['', ...t.split('\n')]);
     if (i === -1) {
       // in testa: il testo nuovo, poi una riga vuota prima del primo blocco
-      if (!blocks.length) {
+      const head = frontmatterLines(source);
+      if (!blocks.length && head) {
+        // solo il frontmatter: il testo va dopo di lui
+        const rest = lines.slice(head);
+        const body = rest.join('\n').trim() ? ['', ...rest.slice(rest.findIndex((l) => l.trim() !== ''))] : [''];
+        lines.splice(head, lines.length - head, '', ...extra.slice(1), ...body);
+      } else if (!blocks.length) {
         const rest = lines.join('\n').trim() ? lines : [''];
         lines.splice(0, lines.length, ...extra.slice(1), ...(rest.length === 1 && rest[0] === '' ? [''] : ['', ...rest]));
       } else lines.splice(blocks[0]!.start - 1, 0, ...extra.slice(1), '');

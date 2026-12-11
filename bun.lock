@@ -137,6 +137,7 @@
         "myst-common": "^1.9.0",
         "myst-parser": "^1.7.5",
         "vfile": "^5.3.7",
+        "yaml": "^2.9.1",
       },
       "devDependencies": {
         "myst-to-md": "^1.0.18",

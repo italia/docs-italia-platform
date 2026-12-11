@@ -61,7 +61,9 @@ if (pageParam.startsWith('_assets/') || pageParam.startsWith('_images/')) {
   }
 }
 const toc = await file('toc.json');
-const pages: Array<{ slug: string; title: string; number?: string; depth: number; file: string; hidden?: boolean }> = toc.pages;
+const pages: Array<{ slug: string; title: string; number?: string; depth: number; file: string; hidden?: boolean; description?: string; metaTitle?: string }> = toc.pages;
+// vecchi indirizzi delle pagine rinominate → slug attuale (toc.json "redirects" e frontmatter "previous_slugs")
+const redirects: Record<string, string> = toc.redirects ?? {};
 const root = pages[0]!;
 // le pagine nascoste (orfane in Sphinx) si raggiungono solo dai link: fuori da indice e sequenza di lettura
 const listed = pages.filter((p) => !p.hidden);
@@ -72,7 +74,12 @@ const single = pageName === 'pagina-singola';
 const wanted = pageName === '' || pageName === 'index' ? [root.slug] : [pageName, `${pageName}/index`];
 const current = single ? null : (pages.find((p) => wanted.includes(p.slug)) ?? null);
 const slug = current?.slug ?? null;
-if (!single && !current) return notFound();
+if (!single && !current) {
+  // pagina rinominata: redirect permanente al nuovo indirizzo, nella stessa versione
+  const moved = wanted.map((w) => redirects[w]).find((to) => to && pages.some((p) => p.slug === to));
+  if (moved) return Astro.redirect(href(moved), 301);
+  return notFound();
+}
 
 const ctx: RenderContext = {
   mode: 'site',
@@ -121,9 +128,11 @@ const onThisPage = sub.length
 const isDraft = version.kind === 'draft';
 // URL canonico con il nome vero della versione: "stabile" e "1.0" sono la stessa pagina
 const canonical = Astro.url.pathname.split('/').map((seg, i) => (i === 5 ? version.slug : seg)).join('/');
-const title = single ? `${info.name} — pagina singola` : current === root ? info.name : `${current!.title} — ${info.name}`;
+const title = single ? `${info.name} — pagina singola` : current === root ? info.name : `${current!.metaTitle ?? current!.title} — ${info.name}`;
+// descrizione della pagina (frontmatter), altrimenti quella del documento
+const description = (!single && current?.description) || info.description;
 ---
-<Base title={title} description={info.description} canonical={canonical}>
+<Base title={title} description={description} canonical={canonical}>
   {isDraft && (
     <div slot="banner" class="di-banner" role="status"><Fragment set:html={ic('it-info-circle')} /><p>Bozza: versione in lavorazione, non ancora rilasciata.</p></div>
   )}

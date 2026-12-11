@@ -8,8 +8,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, docUrl, openExternal, type GitData, type Problem, type ProjectData, type TocEntry } from './api';
 import { SourceEditor, type SourceEditorHandle } from './SourceEditor';
 import { VisualEditor } from './visual/VisualEditor';
+import { PagePanel } from './PagePanel';
 
-type Tab = 'anteprima' | 'problemi' | 'git' | 'metadati' | 'genera';
+type Tab = 'anteprima' | 'pagina' | 'problemi' | 'git' | 'metadati' | 'genera';
 type SaveState = 'salvato' | 'modificato' | 'bozza' | 'salvataggio' | 'conflitto';
 type Mode = 'sorgente' | 'visuale';
 
@@ -275,7 +276,7 @@ export function App({ onHome }: { onHome?: () => void } = {}) {
 
       <section className="studio-right" aria-label="Pannelli">
         <div role="tablist" className="studio-tabs">
-          {(['anteprima', 'problemi', 'git', 'metadati', 'genera'] as Tab[]).map((t) => (
+          {(['anteprima', 'pagina', 'problemi', 'git', 'metadati', 'genera'] as Tab[]).map((t) => (
             <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
               {t === 'problemi' ? `Problemi${allProblems.length ? ` (${allProblems.length})` : ''}` : t[0].toUpperCase() + t.slice(1)}
               {t === 'problemi' && errors > 0 && <span className="studio-dot" aria-label={`${errors} errori`} />}
@@ -286,6 +287,16 @@ export function App({ onHome }: { onHome?: () => void } = {}) {
           {tab === 'anteprima' && <div onClick={onPreviewClick} dangerouslySetInnerHTML={{ __html: preview }} />}
           {tab === 'problemi' && <ProblemsPanel problems={allProblems} onOpen={(f, l) => void open(f, l)} onRefresh={async () => setAllProblems(await api.check())} />}
           {tab === 'git' && <GitPanel />}
+          {tab === 'pagina' && path && (
+            <PagePanel
+              path={path}
+              unsaved={state !== 'salvato'}
+              onSaved={async (newPath) => {
+                await reloadProject();
+                await open(newPath);
+              }}
+            />
+          )}
           {tab === 'metadati' && <SettingsPanel project={project} onSaved={reloadProject} />}
           {tab === 'genera' && <BuildPanel />}
         </div>

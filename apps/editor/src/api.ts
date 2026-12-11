@@ -73,6 +73,20 @@ export interface BlockData {
   html: string;
 }
 
+/** Scheda "Pagina": titolo, descrizione e indirizzo della pagina. */
+export interface PageMetaData {
+  path: string;
+  slug: string;
+  dir: string;
+  base: string;
+  isRoot: boolean;
+  title: string;
+  description: string;
+  previousSlugs: string[];
+  redirectsHere: string[];
+  hasDraft: boolean;
+}
+
 export interface BlocksData {
   blocks: BlockData[];
   problems: Problem[];
@@ -125,6 +139,9 @@ export const api = {
   newChapter: (title: string) => call<{ file: string }>('POST', '/api/chapter', { title }),
   saveToc: (chapters: TocEntry[]) => call('PUT', '/api/toc', { chapters }),
   saveSettings: (s: { name: string; description: string; tags: string[] }) => call('PUT', '/api/settings', s),
+  page: (path: string) => call<PageMetaData>('GET', `/api/page?path=${q(path)}`),
+  savePage: (p: { path: string; title: string; description: string; slug: string }) =>
+    call<{ path: string; slug: string; renamed: boolean; linksUpdated: string[] }>('PUT', '/api/page', p),
   git: () => call<GitData>('GET', '/api/git'),
   diff: (path?: string) => call<{ diff: string }>('GET', `/api/git/diff${path ? `?path=${q(path)}` : ''}`),
   branch: (name: string, create: boolean) => call('POST', '/api/git/branch', { name, create }),

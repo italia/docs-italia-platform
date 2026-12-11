@@ -2,7 +2,8 @@
  * Modello di documento: un documento MyST completo da cui partire, con indice,
  * capitoli, un sottocapitolo, avvisi, citazioni, elenchi, tabelle, una figura,
  * note, glossario e riferimenti incrociati. Ogni pagina spiega i costrutti che
- * usa, così il modello fa anche da guida.
+ * usa, così il modello fa anche da guida, e ha il suo frontmatter (titolo,
+ * descrizione, slug).
  *
  * I file sono nel codice e non in una cartella: l'app desktop è un bundle e
  * non contiene `examples/`. Lo usano lo studio desktop ("Nuovo documento") e
@@ -20,6 +21,10 @@ export interface TemplateOptions {
 
 /** Racchiude un valore YAML tra virgolette doppie. */
 const yamlString = (s: string) => JSON.stringify(s.replace(/\s+/g, ' ').trim());
+
+/** Frontmatter di una pagina: titolo e descrizione per i motori di ricerca, slug (= nome del file). */
+const fm = (title: string, description: string, slug?: string) =>
+  `---\ntitle: ${yamlString(title)}\ndescription: ${yamlString(description)}\n${slug ? `slug: ${slug}\n` : ''}---\n\n`;
 
 export function templateFiles(opts: TemplateOptions): Record<string, string> {
   const name = opts.name.trim();
@@ -52,7 +57,7 @@ export function templateFiles(opts: TemplateOptions): Record<string, string> {
       2,
     )}\n`,
 
-    'index.md': `# ${name}
+    'index.md': `${fm(name, description)}# ${name}
 
 :::{highlights}
 ${description}
@@ -79,7 +84,7 @@ Il documento ha tre capitoli. L'indice a sinistra si costruisce da solo, a parti
 - Prima di pubblicare, controlla la scheda **Problemi**: elenca link rotti, immagini mancanti e riferimenti sbagliati.
 `,
 
-    'capitoli/introduzione.md': `(introduzione)=
+    'capitoli/introduzione.md': `${fm('Introduzione', 'Scopo del documento, a chi è rivolto e i termini usati.', 'introduzione')}(introduzione)=
 # Introduzione
 
 Ogni file elencato in \`toc.json\` è un capitolo. Il titolo di primo livello (\`#\`) è il titolo del capitolo; i titoli di secondo livello (\`##\`) diventano sezioni numerate.
@@ -113,7 +118,7 @@ Versione
 Nel testo un termine del glossario si richiama così: {term}\`Versione\`.
 `,
 
-    'capitoli/scrivere-il-testo.md': `(scrivere-il-testo)=
+    'capitoli/scrivere-il-testo.md': `${fm('Scrivere il testo', 'Esempi di enfasi, codice, elenchi, citazioni e link in un documento Docs Italia.', 'scrivere-il-testo')}(scrivere-il-testo)=
 # Scrivere il testo
 
 Questo capitolo raccoglie i costrutti più comuni per il testo.
@@ -165,7 +170,7 @@ Un documento si scrive una volta e si legge mille volte.
 Un link a un sito esterno: [Developers Italia](https://developers.italia.it). Un link a un altro capitolo: [Tabelle e figure](tabelle-e-figure.md). Un link a una sezione di un capitolo: [A chi è rivolto](introduzione.md#a-chi-e-rivolto).
 `,
 
-    'capitoli/avvisi-e-riquadri.md': `(avvisi-e-riquadri)=
+    'capitoli/avvisi-e-riquadri.md': `${fm('Avvisi e riquadri', 'Note, suggerimenti, avvisi di attenzione e riquadri con testo suggerito.', 'avvisi-e-riquadri')}(avvisi-e-riquadri)=
 # Avvisi e riquadri
 
 Questo è un sottocapitolo: in \`toc.json\` sta fra i \`children\` del capitolo precedente, e nell'indice ha il numero 2.1.
@@ -209,7 +214,7 @@ Per richiedere il servizio servono un documento di identità valido e il codice 
 :::
 `,
 
-    'capitoli/tabelle-e-figure.md': `(tabelle-e-figure)=
+    'capitoli/tabelle-e-figure.md': `${fm('Tabelle e figure', 'Come inserire tabelle semplici e con didascalia, immagini e riferimenti incrociati.', 'tabelle-e-figure')}(tabelle-e-figure)=
 # Tabelle e figure
 
 ## Tabella semplice
