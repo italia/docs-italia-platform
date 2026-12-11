@@ -11,7 +11,7 @@
  * passa dalle bozze e dall'anteprima come quelle fatte nel sorgente.
  */
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
-import { api, type BlockData, type BlockEditRequest, type BlocksData } from '../api';
+import { api, docUrl, type BlockData, type BlockEditRequest, type BlocksData } from '../api';
 import { blocksToDoc, docToBlocks, docToInline, inlineToDoc, isRichBlock, type MdNode, type PmNode } from './ast';
 import { relativeLink, RichText, type Pickers } from './RichText';
 
@@ -245,7 +245,7 @@ function FigureEditor({ initial, pickers, images, onDone, onCancel }: EditorProp
         <span className="vis-label">Etichetta (per citarla con un riferimento)</span>
         <input className="ita-input ita-input-sm" value={label} onChange={(e) => setLabel(e.target.value.replace(/\s+/g, '-'))} placeholder="fig-architettura" />
       </label>
-      {url && !/^https?:/.test(url) && <img className="vis-figure-preview" src={`/files/${fromPage(pickers.path, url)}`} alt="" />}
+      {url && !/^https?:/.test(url) && <img className="vis-figure-preview" src={docUrl(`/files/${fromPage(pickers.path, url)}`)} alt="" />}
       <Actions onDone={done} onCancel={onCancel} />
     </div>
   );

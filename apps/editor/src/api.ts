@@ -1,4 +1,17 @@
-/** Client delle API dello studio locale. */
+/**
+ * Client delle API dello studio locale.
+ *
+ * Nello studio di un solo documento le API stanno alla radice; nello studio
+ * desktop ogni documento è sotto `/d/<id>`: `setDocumentBase` imposta il
+ * prefisso, e `docUrl` costruisce gli indirizzi di file e sito generato.
+ */
+
+let base = '';
+export function setDocumentBase(prefix: string) {
+  base = prefix;
+}
+/** Indirizzo di una risorsa del documento aperto (`/api/events`, `/files/…`, `/sito/…`). */
+export const docUrl = (path: string) => `${base}${path}`;
 
 export interface Problem {
   level: 'errore' | 'avviso';
@@ -83,7 +96,7 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
     method,
     headers: { 'content-type': 'application/json', 'x-docs-italia': '1' },
@@ -93,6 +106,8 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   if (!res.ok) throw new ApiError(res.status, data.error ?? res.statusText);
   return data as T;
 }
+
+const call = <T>(method: string, path: string, body?: unknown) => request<T>(method, docUrl(path), body);
 
 const q = (path: string) => encodeURIComponent(path);
 
@@ -116,3 +131,58 @@ export const api = {
   commit: (message: string) => call<{ commit: string; pendingDrafts: number }>('POST', '/api/git/commit', { message }),
   build: () => call<{ timings: Record<string, number>; problems: Problem[]; outputs: Record<string, string> }>('POST', '/api/build'),
 };
+
+/** Studio desktop: l'elenco dei documenti e le impostazioni. */
+
+export interface WorkspaceDocument {
+  id: string;
+  path: string;
+  name: string;
+  description?: string;
+  ok: boolean;
+  error?: string;
+  git: { isRepo: boolean; outerRepo?: string; branch?: string; dirty?: boolean };
+  openedAt?: string;
+}
+
+export interface WorkspaceData {
+  mode: 'workspace';
+  desktop: boolean;
+  git: { available: boolean; version?: string };
+  identity: { name: string; email: string } | null;
+  gitIdentity: { name?: string; email?: string };
+  cloneDir: string;
+  documents: WorkspaceDocument[];
+}
+
+export const workspaceApi = {
+  /** null se il server è lo studio di un solo documento */
+  get: async (): Promise<WorkspaceData | null> => {
+    try {
+      return await request<WorkspaceData>('GET', '/api/workspace');
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return null;
+      throw e;
+    }
+  },
+  add: (path: string) => request<WorkspaceDocument>('POST', '/api/workspace/documents', { path }),
+  remove: (id: string) => request('DELETE', `/api/workspace/documents?id=${q(id)}`),
+  pick: () => request<{ path: string | null }>('POST', '/api/workspace/pick'),
+  clone: (url: string) => request<WorkspaceDocument>('POST', '/api/workspace/clone', { url }),
+  /** nuovo documento dal modello, nella cartella dei documenti */
+  create: (d: { name: string; description?: string; folder?: string }) =>
+    request<WorkspaceDocument & { warning?: string }>('POST', '/api/workspace/new', d),
+  settings: (s: { name?: string; email?: string; cloneDir?: string }) =>
+    request<{ identity: WorkspaceData['identity']; cloneDir: string }>('PUT', '/api/workspace/settings', s),
+  open: (url: string) => request('POST', '/api/workspace/open', { url }),
+};
+
+/** Nell'app desktop i link esterni si aprono nel browser di sistema. */
+let desktop = false;
+export function setDesktop(on: boolean) {
+  desktop = on;
+}
+export function openExternal(href: string) {
+  if (desktop) void workspaceApi.open(new URL(href, location.href).toString()).catch(() => window.open(href, '_blank', 'noopener'));
+  else window.open(href, '_blank', 'noopener');
+}

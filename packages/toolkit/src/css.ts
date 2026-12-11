@@ -17,6 +17,7 @@ const run = promisify(execFile);
  * (gli url dei font sono relativi: "../fonts/...").
  */
 export async function buildCss(htmlDir: string, cacheDir: string, opts: { minify?: boolean } = {}): Promise<string> {
+  if (!italiaFontsDir) throw new Error('generazione del sito non disponibile in questa installazione (mancano Tailwind e Italia Tailwind UI): usa `docs-italia build` dal terminale o la CI del repository');
   mkdirSync(cacheDir, { recursive: true });
   const entry = join(cacheDir, 'site.entry.css');
   writeFileSync(entry, `@import "${siteCssEntry}";\n@source "${htmlDir}";\n`);

@@ -22,6 +22,8 @@ bun run docs-italia check --dir examples/esempio-myst
 bun run docs-italia build --dir examples/esempio-myst     # → examples/esempio-myst/dist/
 bun run docs-italia dev --dir examples/esempio-myst       # anteprima su http://127.0.0.1:4321
 (cd apps/editor && bun run build) && bun run docs-italia studio --dir examples/esempio-myst   # http://127.0.0.1:4322
+bun run docs-italia workspace                             # studio su più documenti, http://127.0.0.1:4323
+(cd apps/desktop && bun run dev)                          # lo stesso, come app desktop (Electrobun)
 
 # istanza: server con la dashboard aperta (solo in locale)
 (cd apps/dashboard && bun run build)
@@ -68,6 +70,7 @@ apps/                applicazioni
   mcp/               server MCP
   site/              sito pubblico
   editor/            studio locale ed editor ospitato
+  desktop/           studio desktop su più documenti (Electrobun)
   dashboard/         amministrazione dell'istanza
 deploy/              Docker Compose, Helm, immagine del toolkit
 spec/                specifica pubblica del formato e JSON Schema (documento MyST)
@@ -106,16 +109,17 @@ Si installa nei repository dei documenti e si usa in locale, in CI e nel worker 
 
 | Comando | Cosa fa |
 |---|---|
-| `docs-italia init` | Crea `document_settings.yml`, `toc.json`, i primi file e gli script npm, senza sovrascrivere nulla |
+| `docs-italia init` | Crea `document_settings.yml`, `toc.json`, i primi file e gli script npm, senza sovrascrivere nulla. Con `--modello` (e `--titolo`) crea invece un documento completo da cui partire, lo stesso dello studio desktop |
 | `docs-italia check` | Controlla metadati, indice, link e ancore, riferimenti, immagini, testo alternativo, struttura dei titoli |
 | `docs-italia build` | Produce sito HTML, PDF, EPUB, HTML compresso e pacchetto in `dist/`; `--html`, `--pdf`, `--epub`, `--bundle` per produrne solo alcuni |
 | `docs-italia dev` | Anteprima locale con ricaricamento automatico e problemi mostrati sopra la pagina |
 | `docs-italia studio` | Editor locale nel browser, anche tramite `docker compose up` nel repository del documento |
+| `docs-italia workspace` | Studio su più documenti, ognuno nel proprio repository: aggiunta di cartelle, clone da `https://`, stato fuori dalle cartelle dei documenti. È il server dell'app desktop (`apps/desktop`) |
 | `docs-italia publish` | Invia il pacchetto a un'istanza |
 | `docs-italia convert <rst> --out <cartella>` | Converte un documento RST in MyST: Sphinx legge l'RST senza eseguire il `conf.py`, ogni pagina viene riscritta con il serializzatore a blocchi; rapporto in `conversione.json` |
 | `docs-italia mcp` | Server MCP locale sul documento in lavorazione |
 
-Funzionano `init`, `check`, `build`, `dev`, `studio` e `convert`; `publish` e `mcp` arriveranno con il server.
+Funzionano `init`, `check`, `build`, `dev`, `studio`, `workspace` e `convert`; `publish` e `mcp` arriveranno con il server.
 
 ### Tecnologie
 

@@ -1,5 +1,6 @@
 /**
  * Operazioni Git locali. Il PoC non fa mai push: lavora solo sui branch locali.
+ * L'unica operazione di rete è il clone (studio desktop), solo da https.
  */
 import { execFile } from 'node:child_process';
 import { realpathSync } from 'node:fs';
@@ -8,8 +9,15 @@ import { promisify } from 'node:util';
 const run = promisify(execFile);
 
 async function git(cwd: string, args: string[]): Promise<string> {
-  const { stdout } = await run('git', args, { cwd, maxBuffer: 10 * 1024 * 1024 });
-  return stdout.trim();
+  try {
+    const { stdout } = await run('git', args, { cwd, maxBuffer: 10 * 1024 * 1024 });
+    return stdout.trim();
+  } catch (e) {
+    // il messaggio di git (stderr) dice cosa è andato storto; "Command failed" no
+    const err = e as { stderr?: string; stdout?: string; message: string };
+    const msg = (err.stderr || err.stdout || '').trim().split('\n').filter(Boolean).at(-1);
+    throw new Error(msg ? `git: ${msg}` : err.message);
+  }
 }
 
 export interface GitInfo {
@@ -81,14 +89,86 @@ export async function gitCheckout(cwd: string, branch: string, create: boolean):
   await git(cwd, create ? ['switch', '-c', branch] : ['switch', branch]);
 }
 
-export async function gitCommit(cwd: string, message: string, author?: { name: string; email: string }): Promise<string> {
+export interface GitIdentity {
+  name: string;
+  email: string;
+}
+
+/**
+ * Commit di tutte le modifiche della cartella. Con `identity` il commit è a
+ * quel nome, anche come committer: serve a chi non ha mai configurato
+ * `user.name` e `user.email` (lo studio desktop li chiede una volta sola).
+ */
+export async function gitCommit(cwd: string, message: string, author?: GitIdentity, identity?: GitIdentity): Promise<string> {
   if (!message.trim()) throw new Error('serve un messaggio di commit');
   await requireOwnRepo(cwd);
   await git(cwd, ['add', '--all', '--', '.']);
-  const args = ['commit', '-m', message];
+  if (!(await git(cwd, ['status', '--porcelain', '--', '.']))) throw new Error('nessuna modifica da salvare: i file sono uguali all’ultimo commit');
+  const config = identity ? ['-c', `user.name=${identity.name}`, '-c', `user.email=${identity.email}`] : [];
+  const args = [...config, 'commit', '-m', message];
   if (author) args.push(`--author=${author.name} <${author.email}>`);
   await git(cwd, args);
   return git(cwd, ['rev-parse', 'HEAD']);
+}
+
+/** Versione del comando git di sistema, o undefined se non è installato. */
+export async function gitVersion(): Promise<string | undefined> {
+  try {
+    const { stdout } = await run('git', ['--version'], { timeout: 10_000 });
+    return stdout.trim().replace(/^git version\s*/, '');
+  } catch {
+    return undefined;
+  }
+}
+
+/** Nome ed email configurati in Git (globali o del repository), se ci sono. */
+export async function gitConfiguredIdentity(cwd?: string): Promise<Partial<GitIdentity>> {
+  const get = (key: string) =>
+    run('git', ['config', '--get', key], { cwd })
+      .then((r) => r.stdout.trim() || undefined)
+      .catch(() => undefined);
+  return { name: await get('user.name'), email: await get('user.email') };
+}
+
+/**
+ * Indirizzo di un repository da clonare: solo https, senza credenziali
+ * nell'URL. Gli altri protocolli (ssh, file, ext::) restano fuori: lo studio
+ * desktop è pensato per chi non ha chiavi SSH, e ext:: esegue comandi.
+ */
+export function parseCloneUrl(input: string): { url: string; name: string } {
+  let u: URL;
+  try {
+    u = new URL(input.trim());
+  } catch {
+    throw new Error(`indirizzo non valido: "${input}"`);
+  }
+  if (u.protocol !== 'https:') throw new Error("serve un indirizzo https (ad esempio https://github.com/organizzazione/documento)");
+  if (u.username || u.password) throw new Error("togli nome utente e password dall'indirizzo");
+  const parts = u.pathname.replace(/\/+$/, '').replace(/\.git$/, '').split('/').filter(Boolean);
+  const name = parts.at(-1);
+  if (!name || parts.length < 2 || !/^[A-Za-z0-9._-]+$/.test(name) || name.startsWith('.')) throw new Error(`indirizzo di repository non riconosciuto: "${input}"`);
+  u.hash = '';
+  u.search = '';
+  return { url: u.toString(), name };
+}
+
+/** Crea un repository nella cartella, con `main` come branch iniziale. */
+export async function gitInit(cwd: string): Promise<void> {
+  await git(cwd, ['init', '-q', '-b', 'main']);
+}
+
+/** Clona un repository in `dest`, che non deve esistere. */
+export async function gitClone(url: string, dest: string): Promise<void> {
+  const parsed = parseCloneUrl(url);
+  // GIT_TERMINAL_PROMPT=0: un repository privato fallisce subito invece di aspettare una password sul terminale
+  await run('git', ['clone', '--', parsed.url, dest], {
+    timeout: 10 * 60_000,
+    maxBuffer: 10 * 1024 * 1024,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+  }).catch((e: { stderr?: string; message: string }) => {
+    const msg = (e.stderr ?? '').trim().split('\n').filter(Boolean).at(-1) ?? e.message;
+    throw new Error(`clone non riuscito: ${msg}`);
+  });
 }
 
 export async function gitLog(cwd: string, n = 10): Promise<Array<{ commit: string; date: string; author: string; subject: string }>> {

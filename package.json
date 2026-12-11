@@ -17,12 +17,14 @@
     "apps/mcp",
     "apps/site",
     "apps/editor",
-    "apps/dashboard"
+    "apps/dashboard",
+    "apps/desktop"
   ],
   "scripts": {
     "test": "bun test",
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p apps/editor && tsc --noEmit -p apps/dashboard",
-    "docs-italia": "bun packages/toolkit/bin/docs-italia.ts"
+    "docs-italia": "bun packages/toolkit/bin/docs-italia.ts",
+    "desktop": "cd apps/editor && bun run build && cd ../desktop && bun run dev"
   },
   "devDependencies": {
     "@types/bun": "^1.4.4",

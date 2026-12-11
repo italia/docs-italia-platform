@@ -38,8 +38,12 @@ test('i pacchetti interni non hanno dipendenze circolari', () => {
   for (const name of deps.keys()) visit(name, []);
 });
 
+// processo principale dell'app desktop: apre finestre con le librerie native di Electrobun, si avvia solo dentro l'app
+const ONLY_IN_APP = new Set(['apps/desktop']);
+
 test('ogni pacchetto (non browser) si importa', async () => {
   for (const { dir } of pkgs) {
+    if (ONLY_IN_APP.has(dir)) continue;
     const entry = join(root, dir, 'src', 'index.ts');
     if (existsSync(entry)) await import(entry);
   }

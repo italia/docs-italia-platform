@@ -515,6 +515,27 @@ Lo studio può collegarsi a un'istanza (accesso con *device flow*: si conferma u
 
 In una fase successiva la stessa applicazione React gira anche dentro l'istanza, per chi non può o non vuole usare Docker. Cambia solo il backend: al posto di file system, Git locale e SQLite, usa la GitHub App, il server dell'istanza e PostgreSQL. Il codice dell'interfaccia è lo stesso, quindi va progettato da subito con un'interfaccia di backend separata.
 
+### 5.7 Studio desktop
+
+Un'app desktop (`apps/desktop`, [Electrobun](https://electrobun.dev) con runtime Bun) con lo stesso editor dello studio, ma su **più documenti**: ognuno è la cartella del proprio repository Git. Serve a chi non ha dimestichezza con Docker, e non aggiunge niente nelle cartelle dei documenti: niente `compose.yml`, niente `.docs-italia/`.
+
+- **Documenti**: si aggiunge una cartella già clonata (selettore del sistema) oppure si clona da un indirizzo `https://`. Elenco, impostazioni e bozze (un SQLite per documento) stanno nella cartella dei dati dell'app. Togliendo un documento la cartella resta; riaggiungendola tornano le bozze.
+- **Git di sistema**, con un controllo all'avvio e le istruzioni per installarlo se manca. Nome ed email dei commit si impostano una volta nell'app (`git -c user.name=… -c user.email=…`), così fa commit anche chi non ha mai configurato Git.
+- **Un solo codice**: il server è `startWorkspace` del toolkit, che serve ogni documento con `createStudio` sotto `/d/<id>`; gira anche nel browser con `docs-italia workspace`. Il guscio aggiunge solo selettore delle cartelle, link nel browser di sistema, menu e cartella dei dati.
+- **Sicurezza**: solo `127.0.0.1`, intestazione `X-Docs-Italia` sulle richieste che modificano, controllo dell'intestazione `Host` contro il DNS rebinding, clone solo da `https://` senza credenziali nell'URL, finestra in `sandbox`.
+
+**Prima versione fatta** (11 dicembre 2026, prima del passaggio della sezione 0 perché richiesta a parte): elenco, aggiunta, clone di repository pubblici, editor completo, branch e commit. Provata come build di sviluppo su macOS arm64 (102 MB) e con 10 test (`packages/toolkit/test/workspace.test.ts`).
+
+**Nuovo documento dal modello** (fatto): titolo, descrizione e nome della cartella; l'app crea la cartella, ci scrive il modello, fa `git init` e un primo commit, e apre il documento. Il modello (`packages/toolkit/src/template.ts`) sta nel codice, perché il bundle dell'app non contiene `examples/`: pagina iniziale, tre capitoli e un sottocapitolo, con elenchi, citazioni, avvisi, testo suggerito, glossario, note, codice, tabelle, una figura e riferimenti incrociati, ognuno spiegato nel testo. Supera `check` senza problemi e si genera in sito, PDF ed EPUB. Lo stesso modello da terminale: `docs-italia init --modello --titolo "…"`.
+
+Restano:
+
+1. Accesso a GitHub con *device flow* (come in 5.5) per i repository privati, il push del branch e l'apertura della pull request.
+2. Generazione del sito, del PDF e dell'EPUB dentro l'app pacchettizzata: oggi richiede Tailwind e Paged.js dai `node_modules`, che il bundle non contiene. Nell'app la scheda "Genera" lo spiega e rimanda a `docs-italia build` o alla CI.
+3. Prova su Windows e Linux; icona, firma e notarizzazione macOS, installer; aggiornamenti automatici (`Updater` di Electrobun).
+4. Valutare un Git integrato (isomorphic-git o MinGit nell'installer) se il controllo all'avvio non basta agli utenti meno tecnici.
+5. Documenti RST: oggi l'app li elenca ma non li apre (lo studio modifica solo MyST). Si potrebbe offrire la conversione (`docs-italia convert`) dall'elenco.
+
 ---
 
 ## 6. La piattaforma

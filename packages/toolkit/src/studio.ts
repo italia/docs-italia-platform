@@ -8,25 +8,30 @@
  * - Ascolta solo su 127.0.0.1; le richieste che modificano qualcosa devono
  *   avere l'intestazione X-Docs-Italia (un altro sito aperto nel browser non
  *   può inviarla senza un preflight CORS, che qui non è consentito).
+ *
+ * `createStudio` serve un documento sotto un prefisso: lo usano sia
+ * `docs-italia studio` (un documento, senza prefisso) sia lo studio desktop
+ * (`workspace.ts`, più documenti sotto `/d/<id>`).
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, watch, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { Database } from 'bun:sqlite';
 import { fileURLToPath } from 'node:url';
 import { parseDocument } from 'yaml';
 import { renderFootnotes, renderNodes, renderPreview, type GenericNode, type RenderContext } from '@docs-italia/render';
 import { DocumentSettingsSchema, parseToc, type Problem } from '@docs-italia/schema';
 import { build } from './build.ts';
-import { gitCheckout, gitCommit, gitDiff, gitInfo, gitLog, gitStatus } from '@docs-italia/forge';
+import { gitCheckout, gitCommit, gitDiff, gitInfo, gitLog, gitStatus, type GitIdentity } from '@docs-italia/forge';
 import { applyEdits, loadProject, ProjectError, resolveProject, slugify, sourceBlocks, type BlockEdit } from '@docs-italia/myst';
 import { isIgnored, json, readBody, safeJoin, sendFile } from './serve.ts';
 
-const EDITOR_DIST = fileURLToPath(new URL('../../../apps/editor/dist/', import.meta.url));
+/** Interfaccia compilata dell'editor (`bun run --cwd apps/editor build`). */
+export const EDITOR_DIST = fileURLToPath(new URL('../../../apps/editor/dist/', import.meta.url));
 const sha = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 16);
 
-class HttpError extends Error {
+export class HttpError extends Error {
   status: number;
   constructor(status: number, message: string) {
     super(message);
@@ -48,9 +53,26 @@ function imageFiles(dir: string, base = dir, out: string[] = []): string[] {
   return out.sort();
 }
 
-export async function studio(root: string, opts: { port: number }) {
-  mkdirSync(join(root, '.docs-italia'), { recursive: true });
-  const db = new Database(join(root, '.docs-italia', 'studio.sqlite'));
+export interface StudioOptions {
+  /** file SQLite delle bozze e del registro delle operazioni */
+  dbPath: string;
+  /** prefisso degli URL: '' per un solo documento, '/d/<id>' nello studio desktop */
+  base?: string;
+  /** identità dei commit, per chi non ha configurato Git */
+  identity?: () => GitIdentity | undefined;
+}
+
+export interface StudioInstance {
+  root: string;
+  /** Gestisce la richiesta se è dello studio (API, file, sito generato); `path` è senza prefisso. */
+  handle(req: IncomingMessage, res: ServerResponse, path: string, url: URL): Promise<boolean>;
+  close(): void;
+}
+
+export function createStudio(root: string, opts: StudioOptions): StudioInstance {
+  const base = opts.base ?? '';
+  mkdirSync(dirname(opts.dbPath), { recursive: true });
+  const db = new Database(opts.dbPath);
   db.exec(`
     create table if not exists drafts (path text primary key, content text not null, base_hash text, updated_at text not null);
     create table if not exists events (id integer primary key, at text not null, kind text not null, detail text);
@@ -82,7 +104,7 @@ export async function studio(root: string, opts: { port: number }) {
 
   // notifiche all'editor quando un file cambia sul disco (es. modificato in un altro programma)
   const clients = new Set<ServerResponse>();
-  watch(root, { recursive: true }, (_ev, file) => {
+  const watcher = watch(root, { recursive: true }, (_ev, file) => {
     if (isIgnored(file)) return;
     for (const c of clients) c.write(`data: ${JSON.stringify({ type: 'file', file })}\n\n`);
   });
@@ -137,7 +159,7 @@ export async function studio(root: string, opts: { port: number }) {
       const doc = resolveProject(p, readerWith(p, { path, content }));
       const page = doc.pages.find((x) => x.file === path);
       return {
-        html: page ? renderPreview(page, '/files/') : '<p>Questo file non è nell’indice del documento: non verrà pubblicato.</p>',
+        html: page ? renderPreview(page, `${base}/files/`) : '<p>Questo file non è nell’indice del documento: non verrà pubblicato.</p>',
         problems: doc.problems.filter((x) => x.file === path),
         outline: page?.sections ?? [],
       };
@@ -154,7 +176,7 @@ export async function studio(root: string, opts: { port: number }) {
         page: page?.slug ?? '',
         hrefFor: (pg, a) => `#di:${pg}${a ? `:${a}` : ''}`,
         idFor: (_p, a) => a,
-        assetHref: (file) => `/files/${file}`,
+        assetHref: (file) => `${base}/files/${file}`,
       };
       // i nodi risolti si ritrovano dalla riga di inizio (la sostituzione delle direttive la conserva)
       const byLine = new Map<number, GenericNode>();
@@ -248,7 +270,7 @@ export async function studio(root: string, opts: { port: number }) {
     'POST /api/git/commit': async (req) => {
       const { message } = await readBody(req);
       const pending = (db.prepare('select count(*) as n from drafts').get() as { n: number }).n;
-      const commit = await gitCommit(root, String(message ?? ''));
+      const commit = await gitCommit(root, String(message ?? ''), undefined, opts.identity?.());
       logEvent('commit', { commit, message });
       return { commit, pendingDrafts: pending };
     },
@@ -260,36 +282,60 @@ export async function studio(root: string, opts: { port: number }) {
     'GET /api/events/log': () => db.prepare('select at, kind, detail from events order by id desc limit 30').all(),
   };
 
-  const server = createServer(async (req, res) => {
-    const url = new URL(req.url ?? '/', 'http://localhost');
+  async function handle(req: IncomingMessage, res: ServerResponse, path: string, url: URL): Promise<boolean> {
     const method = req.method ?? 'GET';
     try {
-      if (url.pathname === '/api/events') {
+      if (path === '/api/events') {
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
         res.write(': ok\n\n');
         clients.add(res);
         req.on('close', () => clients.delete(res));
-        return;
+        return true;
       }
-      const route = routes[`${method} ${url.pathname}`];
+      const route = routes[`${method} ${path}`];
       if (route) {
         if (method !== 'GET' && req.headers['x-docs-italia'] !== '1') throw new HttpError(403, 'intestazione X-Docs-Italia mancante');
-        return json(res, 200, await route(req, url));
+        json(res, 200, await route(req, url));
+        return true;
       }
-      if (url.pathname.startsWith('/files/')) {
-        if (sendFile(res, project().sourceDir, url.pathname.slice('/files/'.length), false)) return;
-      } else if (url.pathname.startsWith('/sito/')) {
-        if (sendFile(res, join(root, 'dist', 'html'), url.pathname.slice('/sito/'.length))) return;
-      } else if (method === 'GET') {
-        if (sendFile(res, EDITOR_DIST, url.pathname.slice(1)) || sendFile(res, EDITOR_DIST, 'index.html')) return;
-        res.writeHead(503, { 'content-type': 'text/plain; charset=utf-8' });
-        return res.end("Interfaccia dell'editor non compilata: esegui `npm run editor:build` nella cartella poc.");
-      }
-      throw new HttpError(404, 'non trovato');
+      if (path.startsWith('/files/') && sendFile(res, project().sourceDir, path.slice('/files/'.length), false)) return true;
+      if (path.startsWith('/sito/') && sendFile(res, join(root, 'dist', 'html'), path.slice('/sito/'.length))) return true;
+      if (/^\/(api|files|sito)\//.test(path)) throw new HttpError(404, 'non trovato');
+      return false;
     } catch (e) {
       const status = e instanceof HttpError ? e.status : e instanceof ProjectError ? 422 : 500;
       json(res, status, { error: (e as Error).message, problems: e instanceof ProjectError ? e.problems : undefined });
+      return true;
     }
+  }
+
+  return {
+    root,
+    handle,
+    close() {
+      watcher.close();
+      for (const c of clients) c.end();
+      clients.clear();
+      db.close();
+    },
+  };
+}
+
+/** Pagina dell'editor: un file della build, o index.html per gli indirizzi dell'interfaccia. */
+export function sendEditor(res: ServerResponse, dist: string, path: string): boolean {
+  if (sendFile(res, dist, path.slice(1)) || sendFile(res, dist, 'index.html')) return true;
+  res.writeHead(503, { 'content-type': 'text/plain; charset=utf-8' });
+  res.end("Interfaccia dell'editor non compilata: esegui `bun run --cwd apps/editor build`.");
+  return true;
+}
+
+export async function studio(root: string, opts: { port: number }) {
+  const instance = createStudio(root, { dbPath: join(root, '.docs-italia', 'studio.sqlite') });
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    if (await instance.handle(req, res, url.pathname, url)) return;
+    if ((req.method ?? 'GET') === 'GET') return void sendEditor(res, EDITOR_DIST, url.pathname);
+    json(res, 404, { error: 'non trovato' });
   });
   // in container DOCS_ITALIA_HOST=0.0.0.0; il compose pubblica la porta solo su 127.0.0.1
   const host = process.env.DOCS_ITALIA_HOST ?? '127.0.0.1';

@@ -16,5 +16,13 @@ export const pagedCss = fileURLToPath(new URL('./paged.css', import.meta.url));
 /**
  * Cartella dei font di Italia Tailwind UI: il CSS compilato li cerca in
  * "../fonts/" rispetto al foglio di stile, quindi la build li copia lì.
+ * Vuota se il pacchetto non si trova, come nel bundle dell'app desktop: lì
+ * l'anteprima funziona e solo la generazione del sito non è disponibile.
  */
-export const italiaFontsDir = join(dirname(createRequire(import.meta.url).resolve('@italia-tailwind/css/package.json')), 'fonts');
+export const italiaFontsDir = (() => {
+  try {
+    return join(dirname(createRequire(import.meta.url).resolve('@italia-tailwind/css/package.json')), 'fonts');
+  } catch {
+    return '';
+  }
+})();

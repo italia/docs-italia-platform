@@ -5,7 +5,7 @@
  * Destra: anteprima con lo stesso renderer del sito, problemi, Git, metadati, build.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, ApiError, type GitData, type Problem, type ProjectData, type TocEntry } from './api';
+import { api, ApiError, docUrl, openExternal, type GitData, type Problem, type ProjectData, type TocEntry } from './api';
 import { SourceEditor, type SourceEditorHandle } from './SourceEditor';
 import { VisualEditor } from './visual/VisualEditor';
 
@@ -34,7 +34,7 @@ function useDebounced<T extends unknown[]>(fn: (...a: T) => void, ms: number) {
 
 const time = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) : '');
 
-export function App() {
+export function App({ onHome }: { onHome?: () => void } = {}) {
   const [project, setProject] = useState<ProjectData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [path, setPath] = useState<string | null>(null);
@@ -89,7 +89,7 @@ export function App() {
 
   useEffect(() => {
     reloadProject().then((p) => p && open(p.toc.root));
-    const es = new EventSource('/api/events');
+    const es = new EventSource(docUrl('/api/events'));
     es.onmessage = (e) => {
       const ev = JSON.parse(e.data);
       if (ev.type === 'file') {
@@ -173,7 +173,7 @@ export function App() {
       else scrollPreview(anchor);
     } else if (/^https?:/.test(href)) {
       e.preventDefault();
-      window.open(href, '_blank', 'noopener');
+      openExternal(href);
     }
   };
   const scrollPreview = (anchor?: string | null) => {
@@ -192,6 +192,7 @@ export function App() {
       <main className="p-8">
         <h1>Docs Italia Studio</h1>
         <p className="mt-4">Impossibile caricare il documento: {error}</p>
+        {onHome && <button className="ita-btn ita-btn-outline mt-4" onClick={onHome}>← Torna ai documenti</button>}
       </main>
     );
   }
@@ -211,6 +212,11 @@ export function App() {
     <div className="studio">
       <header className="studio-top">
         <div className="flex items-center gap-3 min-w-0">
+          {onHome && (
+            <button className="ita-btn ita-btn-xs ita-btn-ghost studio-home" onClick={onHome} title="Torna all'elenco dei documenti">
+              ← Documenti
+            </button>
+          )}
           <strong className="whitespace-nowrap">Docs Italia Studio</strong>
           <span className="truncate opacity-90">{project.settings.name}</span>
         </div>
@@ -533,9 +539,9 @@ function BuildPanel() {
       {result && (
         <>
           <ul className="space-y-1">
-            <li><a className="ita-link" href="/sito/index.html" target="_blank">Sito a capitoli</a> · <a className="ita-link" href="/sito/pagina-singola.html" target="_blank">pagina singola</a></li>
+            <li><OutLink href="/sito/index.html">Sito a capitoli</OutLink> · <OutLink href="/sito/pagina-singola.html">pagina singola</OutLink></li>
             {['pdf', 'epub', 'zip'].filter((k) => result.outputs[k]).map((k) => (
-              <li key={k}><a className="ita-link" href={`/sito/downloads/${result.outputs[k].split('/').pop()}`} target="_blank">{k.toUpperCase()}</a></li>
+              <li key={k}><OutLink href={`/sito/downloads/${result.outputs[k].split('/').pop()}`}>{k.toUpperCase()}</OutLink></li>
             ))}
             <li>Pacchetto per la piattaforma: <code>{result.outputs.bundle}</code></li>
           </ul>
@@ -544,5 +550,15 @@ function BuildPanel() {
         </>
       )}
     </div>
+  );
+}
+
+/** Link a una pagina del sito generato: in una nuova scheda, o nel browser di sistema nell'app desktop. */
+function OutLink({ href, children }: { href: string; children: React.ReactNode }) {
+  const url = docUrl(href);
+  return (
+    <a className="ita-link" href={url} target="_blank" rel="noopener" onClick={(e) => { e.preventDefault(); openExternal(url); }}>
+      {children}
+    </a>
   );
 }
