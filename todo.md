@@ -1,5 +1,7 @@
 # Nuovo Docs Italia — piano
 
+Versione 7 · 11 dicembre 2026 — priorità al passaggio dal sito attuale al nuovo (sezione 0, con l'elenco dei task)
+
 Versione 6 · 17 novembre 2026 — adottato MyST; aggiunti RAG e server MCP; risultati del PoC del toolkit (sezione 12); dashboard di amministrazione (6.6)
 
 ## Sintesi
@@ -20,6 +22,114 @@ Le scelte principali:
 - **L'unità di pubblicazione è un pacchetto** (AST, indice, risorse, PDF, EPUB). Lo producono allo stesso modo la CLI in locale, la GitHub Action nel repository e il worker della piattaforma.
 - **Ricerca e RAG partono dagli stessi dati**: le sezioni del pacchetto alimentano sia la ricerca testuale del sito sia gli embedding. Gli embedding vivono in PostgreSQL con pgvector, quindi non serve un secondo database.
 - **Le versioni non ricostruibili** con la toolchain nuova vengono pubblicate come **versioni archiviate**, cioè l'HTML e i file scaricabili prodotti oggi, serviti così come sono.
+
+---
+
+## 0. Priorità attuale: sostituire il sito attuale
+
+Dall'11 dicembre 2026 la priorità è **mettere online la nuova piattaforma al posto di docs.italia.it**. Tutto quello che non serve al passaggio (RAG e MCP, studio ed editor, anteprime delle PR, GitHub Action con OIDC, Helm) aspetta.
+
+### 0.1 Quando il passaggio è "fatto"
+
+1. L'istanza è online su un dominio di prova, in HTTPS, con il sito escluso dai motori di ricerca finché il DNS non passa.
+2. **Tutti i 105 documenti dell'inventario** sono pubblicati. Per ognuno la **versione predefinita è ricostruita** con la toolchain nuova ed è navigabile: indice, tutte le pagine, immagini, pagina singola, PDF ed EPUB scaricabili. Le altre versioni attive sono ricostruite o archiviate (2.3).
+3. **Ogni URL pubblico del sito attuale**, non solo la radice delle versioni, risponde sul nuovo sito con 200, oppure con un 301 verso la pagina equivalente, oppure con un 410 motivato. Nessun 404 su un URL che oggi risponde. Il rapporto è nel repository.
+4. Le ancore delle versioni predefinite (`pagina.html#sezione`) esistono anche nelle pagine nuove, o hanno un id di compatibilità.
+5. Dopo il cambio del DNS gli URL restano quelli di oggi. Si invia la sitemap a Search Console, si leggono ogni giorno i 404 e si aggiungono redirect. Il ritorno al sito attuale resta possibile per tutto il periodo di stabilizzazione.
+
+### 0.2 Da dove si parte
+
+- **Fatto**: server con sincronizzazione da `italia-conf`, worker, conversione RST, pubblicazione (12.7). Sito Astro con URL compatibili, alias, `_images/`, download ai vecchi URL, sitemap, canonici, pagina 410 per le versioni ritirate. Dashboard con magic link. Banco esteso con 201 versioni su 205. Demo locale con 229 versioni di 93 documenti.
+- **Manca**:
+  - l'istanza online: `deploy/compose` non ha ancora il sito, la dashboard e un proxy con TLS, e la decisione 4 (dove gira l'istanza) è aperta;
+  - la sincronizzazione da GitHub reale: `GitHubForge` non è stato provato con una GitHub App, e il server ha sincronizzato solo 3 publisher su 6;
+  - la **lista completa degli URL del sito attuale** (fotografia, 2.1, punto 4). `url-compat.ts` oggi prova solo la radice di ogni documento e di ogni versione, non le pagine, le immagini e le ancore;
+  - le versioni archiviate, nel server e nel sito;
+  - i redirect: tabella, regole e redirect personalizzati di Read the Docs (decisione 5).
+- **Trovato preparando questa sezione**: **25 documenti** (6 di INGV, molte linee guida AgID, `lg-io-docs`, `lg-pagopa-docs`…) hanno oggi un URL canonico nella forma `/docs/<documento>/<lingua>/<versione>/`, senza publisher e progetto. Read the Docs lo usa per i documenti che non stanno in un progetto di `projects_settings.yml`. Il sito nuovo non ha questa route. `url-compat.ts` divide il percorso come se fosse `/<publisher>/<progetto>/<documento>/` e conta questi URL come "non importati" invece che come errori, quindi il risultato "245 URL su 245" va ricontrollato.
+
+### 0.3 Task
+
+Le sigle servono a citare i task da commit, issue e dashboard. Fra parentesi le dipendenze.
+
+**A. Decisioni e accessi (bloccanti, da chiedere subito)**
+
+- [ ] **A1** Dove gira l'istanza (decisione 4): fornitore, chi la gestisce, budget, backup. Blocca C.
+- [ ] **A2** Accessi: chi gestisce il DNS di `docs.italia.it` e con quali tempi, la proprietà del dominio in Google Search Console, gli amministratori delle organizzazioni GitHub (italia, AgID, teamdigitale, INGV, icdp-digital-library, pagopa) per installare la GitHub App.
+- [ ] **A3** Redirect personalizzati di Read the Docs (decisione 5): chiederli a chi gestisce l'istanza attuale, con un dump o un export per progetto. Anche le impostazioni di dominio e di versione che l'API non espone.
+- [ ] **A4** Statistiche: verificare quale strumento usa oggi il sito (ad esempio Web Analytics Italia) e riportarlo sul nuovo, per poter confrontare il traffico prima e dopo il passaggio.
+- [ ] **A5** Testi di privacy, cookie e note legali (oggi sono segnaposto) e dichiarazione di accessibilità: chi li fornisce.
+- [ ] **A6** Commenti del forum (decisione 2): per il passaggio basta una scelta provvisoria, ad esempio un link alla discussione.
+- [ ] **A7** Servizio SMTP per i magic link della dashboard (decisione 8).
+
+**B. Fotografia e lista degli URL** (fase 0, ora bloccante per la verifica: se il lavoro su cloud non è pronto, la lista degli URL si fa qui perché è leggera)
+
+- [ ] **B1** Lista completa degli URL pubblici di `docs.italia.it`, dalla sitemap e da un crawl limitato al dominio: per ogni URL lo stato, la `Location` dei redirect attuali e il tipo (pagina, immagine, download, statico, altro). Salvata in `inventario/url-attuali.tsv`.
+- [ ] **B2** Ancore: dal crawl, gli `id` presenti in ogni pagina delle versioni predefinite. Salvate in `inventario/ancore-attuali.jsonl`.
+- [ ] **B3** Download di PDF, EPUB e HTML compresso di tutte le 205 versioni (2.1, punto 2).
+- [ ] **B4** Copia dell'HTML delle versioni che non si ricostruiscono, o che non conviene ricostruire, per le versioni archiviate (2.1, punto 3).
+- [ ] **B5** Ordine della home e progetti in evidenza (2.1, punto 5).
+- [ ] **B6** URL più visitati e più linkati, da Search Console o dai log: servono a scegliere le pagine per il controllo a mano e per il confronto visivo.
+- [ ] **B7** Nuova istantanea dell'inventario dell'API a ridosso del passaggio, per le versioni pubblicate nel frattempo. Aggiornare le 4 versioni che non esistono più.
+
+**C. Istanza online (di prova)** (A1)
+
+- [ ] **C1** `deploy/compose` completo per la produzione: sito (Astro, adapter Node), server, worker, dashboard, PostgreSQL, SeaweedFS, proxy con TLS. Senza MCP ed embedding, che sono facoltativi (8).
+- [ ] **C2** Immagini di sito, server e worker costruite in CI e pubblicate su un registry, con versione.
+- [ ] **C3** Dominio di prova (ad esempio `nuovo.docs.italia.it`, da decidere) escluso dai motori di ricerca: variabile d'ambiente che mette `Disallow: /` in `robots.txt` e `X-Robots-Tag: noindex` su ogni risposta. Oggi `robots.txt` permette tutto.
+- [ ] **C4** Backup di PostgreSQL e dell'object storage, con una prova di ripristino.
+- [ ] **C5** Monitoraggio: disponibilità, errori del server e del worker, e un **registro dei 404** con URL e referrer, consultabile dalla dashboard. Servirà soprattutto dopo il passaggio (G5).
+- [ ] **C6** Cache davanti al sito (proxy o CDN) e prova di carico sulle pagine più visitate (B6): il sito è renderizzato dal server a ogni richiesta.
+
+**D. Popolamento completo** (C1, A2)
+
+- [ ] **D1** GitHub App installata sulle sei organizzazioni e prova di `GitHubForge` (13, passo 2). Webhook attivi, così l'istanza di prova resta allineata ai repository fino al passaggio.
+- [ ] **D2** Sincronizzazione di tutti i 6 publisher (oggi 3). Decidere cosa fare di `organizzazione-quattro-gatti/docs-content2`, che sembra un documento di prova.
+- [ ] **D3** Le versioni di tutti i 105 documenti dall'inventario, con l'obiettivo del 100% delle versioni predefinite ricostruite.
+- [ ] **D4** Elenco dei documenti che mancano (105 nell'inventario, 86 nel banco esteso, 93 nella demo), con la causa di ciascuno.
+- [ ] **D5** I 25 documenti con URL `/docs/<documento>/…`: decidere l'URL nuovo (sotto publisher e progetto, se sono in `italia-conf`, oppure la stessa forma di oggi) e servire quello vecchio con un 301 o direttamente. Correggere `url-compat.ts`, che li conta come non importati.
+- [ ] **D6** Versioni archiviate nel server e nel sito (2.3, 13, passi 8 e 9): HTML della fotografia servito agli stessi URL con la cornice del nuovo sito. Ci vanno le versioni che non si costruiscono e le 4 non più scaricabili (B4).
+- [ ] **D7** Errori del controllo nelle versioni predefinite: distinguere quelli della conversione, da correggere prima del passaggio, da quelli dei sorgenti, rotti anche oggi, che si segnalano agli editori (13, passi 12 e 13).
+
+**E. URL, redirect e indicizzazione** (B1, B2, D3)
+
+- [ ] **E1** Test di compatibilità su **tutti gli URL di B1**, non solo sulle radici: pagine, sottocartelle, `index.html`, `pagina-singola.html`, `_images/`, download. Per ogni URL il risultato atteso (200, 301 verso X, 410) e quello ottenuto. Rapporto in `inventario/compat-url.md`. Gira contro l'istanza di prova, in CI o di notte.
+- [ ] **E2** Tabella dei redirect nel server (PostgreSQL), applicata prima del 404, gestibile dalla dashboard e importabile da file. Tipi: URL esatto, prefisso (documento spostato), versione non più pubblicata verso la stessa pagina della predefinita.
+- [ ] **E3** Regole per i percorsi propri di Sphinx e di Read the Docs che compaiono in B1: `_static/`, `_sources/*.txt`, `genindex.html`, `search.html?q=` (verso `/ricerca`), `objects.inv` (usato dall'intersphinx di altri documenti: decidere se generarlo), le pagine `/projects/<documento>/` e quelle di publisher e progetto.
+- [ ] **E4** Redirect personalizzati di Read the Docs (A3) importati nella tabella.
+- [ ] **E5** Ancore: confronto fra gli id di B2 e quelli delle pagine nuove. Dove mancano, il convertitore emette anche l'id vecchio (6.4). Rapporto con il numero di ancore perse per documento.
+- [ ] **E6** Sitemap e canonici confrontati con quelli attuali. La sitemap elenca solo URL che rispondono 200.
+
+**F. Verifica e qualità** (D, E)
+
+- [ ] **F1** Crawl completo dell'istanza di prova (`apps/site/scripts/crawl.ts`), senza errori dovuti alla piattaforma. Gli errori presenti anche sul sito attuale sono elencati a parte.
+- [ ] **F2** Confronto visivo automatico (screenshot) fra sito attuale e nuovo, sulla pagina iniziale di ogni versione predefinita e sulle pagine di B6.
+- [ ] **F3** PDF ed EPUB di ogni versione predefinita: esistono, si aprono, numero di pagine confrontato con quello attuale. Confronto con il LaTeX sui documenti con più `only:: format_latex` (13, passo 5).
+- [ ] **F4** Ricerca su tutti i documenti: alcune domande note, con il risultato atteso.
+- [ ] **F5** Verifica di accessibilità WCAG 2.1 AA sulle pagine tipo e dichiarazione di accessibilità (A5).
+- [ ] **F6** Revisione con alcuni editori (AgID, Dipartimento, INGV) sui loro documenti, con un modulo per segnalare i problemi.
+- [ ] **F7** Rapporto di prontezza: una pagina con tutti i numeri di 0.1 (documenti, versioni, URL, ancore, download), da mostrare per la decisione sul passaggio.
+
+**G. Passaggio** (F7 approvato)
+
+- [ ] **G1** Piano e data, comunicati agli editori. Fino al passaggio le pubblicazioni continuano su Read the Docs e l'istanza nuova si allinea con i webhook (D1). Nessun congelamento, a meno che i webhook non bastino.
+- [ ] **G2** Qualche giorno prima: TTL del DNS ridotto; certificato TLS per `docs.italia.it` pronto (verifica via DNS, oppure emissione subito dopo il cambio); B7 e un ultimo giro di E1.
+- [ ] **G3** Il sito attuale resta raggiungibile su un altro nome, escluso dai motori di ricerca, per il confronto e per il ritorno indietro.
+- [ ] **G4** Il giorno del passaggio: cambio del DNS, `SITE_URL` definitivo, tolta l'esclusione dai motori di ricerca, E1 contro il dominio vero, sitemap inviata a Search Console.
+- [ ] **G5** Stabilizzazione (2–4 settimane): ogni giorno i 404 (C5) e Search Console; i redirect mancanti vanno nella tabella (E2); traffico confrontato con A4.
+- [ ] **G6** Read the Docs: tolti i webhook dai repository dei documenti, così nei repository resta solo la piattaforma nuova. Guida "come pubblicare" aggiornata e comunicata.
+- [ ] **G7** Spegnimento dell'istanza attuale dopo il periodo di stabilizzazione, con la fotografia (B) conservata.
+
+### 0.4 Tappe
+
+| Tappa | Task | Risultato |
+|---|---|---|
+| 1. Istanza di prova online | A1, A2, C1–C3, D1–D3 | URL di prova con i dati veri, aggiornato da GitHub |
+| 2. Copertura dimostrata | B1, B2, D4–D7, E1–E6 | Rapporto: tutti i documenti, tutti gli URL, tutte le ancore |
+| 3. Pronti al passaggio | A3–A7, B3–B6, C4–C6, F1–F7, G1–G3 | Rapporto di prontezza approvato |
+| 4. Passaggio e stabilizzazione | G4–G7 | Dominio sul nuovo sito, 404 sotto controllo, sito attuale spento |
+
+Percorso critico: **A1 → C1 → D1 → D3 → E1 → F7 → G4**. **B1** non dipende da nulla e conviene farlo subito, perché senza la lista degli URL la compatibilità non si può dimostrare. In parallelo si può fare **D5**, il problema degli URL `/docs/…`.
 
 ---
 
@@ -754,6 +864,8 @@ Le fasi 2, 3 e 4 si sovrappongono in parte una volta fissata la specifica della 
 
 La fase 0 non dipende da nessuna decisione e conviene avviarla subito.
 
+**Dall'11 dicembre 2026 la fase 5 (passaggio) è la priorità**: i task e le tappe sono nella sezione 0. Delle fasi 0, 3 e 4 si fa prima solo quello che serve al passaggio. Le fasi 6, 7 e 8 aspettano.
+
 ---
 
 ## 10. Rischi
@@ -927,6 +1039,8 @@ Dal banco di prova:
 - Restano da capire i riferimenti di `eid-wallet-it-docs` nella forma `pagina:slug-del-titolo` (188): non sono etichette di `autosectionlabel` e potrebbero dipendere da estensioni del suo `conf.py` o essere rotti anche nell'originale.
 
 ## 13. Prossimi passi
+
+> Dall'11 dicembre 2026 l'ordine dei lavori è quello della sezione 0.3. I passi qui sotto restano validi: quelli che servono al passaggio sono ripresi nei task di 0.3 (passo 2 → D1; passi 5, 8 e 9 → D6, E, F3; passi 12 e 13 → D7), gli altri aspettano.
 
 1. Provare la GitHub Action su un repository di prova, con l'invio del pacchetto all'istanza (token OIDC).
 2. Provare `GitHubForge` con una GitHub App installata su un'organizzazione di prova.
