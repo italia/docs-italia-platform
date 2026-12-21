@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@docs-italia/forge": "*",
+    "@docs-italia/mcp": "*",
     "@docs-italia/myst": "*",
     "@docs-italia/retrieval": "*",
     "@docs-italia/schema": "*",
@@ -22,5 +23,8 @@
   "scripts": {
     "start": "bun src/main.ts",
     "migrate": "bun src/main.ts migrate"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3"
   }
 }

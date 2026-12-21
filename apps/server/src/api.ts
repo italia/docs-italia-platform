@@ -1,21 +1,25 @@
 /**
  * API dell'istanza (Hono).
  *
- * Pubbliche: publisher, documenti, versioni, file dei pacchetti pubblicati, ricerca.
+ * Pubbliche: publisher, documenti, versioni, file dei pacchetti pubblicati, ricerca;
+ * server MCP su /mcp (apps/mcp).
  * Amministrazione (token ADMIN_TOKEN, finché non c'è la dashboard): sync, build, coda.
  * Webhook GitHub (firma HMAC) e ricezione dei pacchetti dalle Actions (token OIDC).
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { unzipSync } from 'fflate';
 import { Hono } from 'hono';
+import { mcpHandler, rpcError } from '@docs-italia/mcp';
+import { search } from '@docs-italia/retrieval';
 import { adminApi } from './admin.ts';
+import { clientIp } from './auth.ts';
 import type { Config } from './config.ts';
 import { serveDashboard } from './dashboard.ts';
 import type { Db } from './db.ts';
 import { enqueue } from './jobs.ts';
 import type { OidcVerifier } from './oidc.ts';
 import { contentType, publishBundle, type BundleFiles } from './publish.ts';
-import { search } from './search.ts';
+import { rateLimiter } from './ratelimit.ts';
 import { isSafePath } from './storage.ts';
 
 export interface AppDeps {
@@ -175,6 +179,19 @@ export function createApp({ sql, config, oidc }: AppDeps) {
   app.get('/api/search', async (c) =>
     c.json(await search(sql, c.req.query('q') ?? '', { publisher: c.req.query('publisher'), document: c.req.query('document'), limit: Number(c.req.query('limit') ?? 20) })),
   );
+
+  // ------------------------------------------------------------------ server MCP (todo.md, 7.4)
+  // lettura pubblica senza registrazione, con un limite di richieste per indirizzo
+  if (config.mcp !== false) {
+    const handle = mcpHandler({ sql, storage: config.storage, siteUrl: config.siteUrl ?? config.publicUrl });
+    const allow = rateLimiter(config.mcpRateLimit ?? 60, 60_000);
+    app.all('/mcp', async (c) => {
+      if (c.req.method !== 'OPTIONS' && !allow(clientIp(c, config) ?? 'sconosciuto')) {
+        return rpcError(429, 'Troppe richieste da questo indirizzo: riprova tra un minuto.', { 'retry-after': '60' });
+      }
+      return handle(c.req.raw);
+    });
+  }
 
   // ------------------------------------------------------------------ amministrazione e dashboard
   app.route('/api/admin', adminApi({ sql, config }));

@@ -34,7 +34,7 @@ export interface Config {
   mailer?: Mailer;
   magicLinkTtlMinutes?: number;
   sessionTtlHours?: number;
-  /** X-Forwarded-For affidabile (server dietro un proxy): TRUST_PROXY=1 */
+  /** server dietro un proxy (uno): indirizzo del client dall'ultima voce di X-Forwarded-For, TRUST_PROXY=1 */
   trustProxy?: boolean;
   /** istanza di prova: X-Robots-Tag noindex su ogni risposta (NOINDEX=1) */
   noindex?: boolean;
@@ -47,6 +47,10 @@ export interface Config {
   oidcIssuer: string;
   buildPdf: boolean;
   worker: boolean;
+  /** server MCP su /mcp (todo.md, 7.4): attivo salvo MCP=0 */
+  mcp?: boolean;
+  /** richieste al minuto per indirizzo al server MCP (MCP_RATE_LIMIT, predefinito 60) */
+  mcpRateLimit?: number;
 }
 
 function forgeFromEnv(env: NodeJS.ProcessEnv): Forge {
@@ -113,5 +117,7 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): Config {
     oidcIssuer: env.OIDC_ISSUER ?? 'https://token.actions.githubusercontent.com',
     buildPdf: env.BUILD_PDF !== '0',
     worker: env.WORKER !== '0',
+    mcp: env.MCP !== '0',
+    mcpRateLimit: positive(env.MCP_RATE_LIMIT, 60),
   };
 }

@@ -34,10 +34,15 @@ export function isAdmin(config: Pick<Config, 'adminEmails'>, email: string): boo
   return (config.adminEmails ?? []).includes(normalizeEmail(email));
 }
 
-/** Indirizzo del client: dalla connessione, o da X-Forwarded-For con TRUST_PROXY=1. */
+/**
+ * Indirizzo del client: dalla connessione, o con TRUST_PROXY=1 dall'ultima
+ * voce di X-Forwarded-For, cioè quella aggiunta dal proxy davanti al server
+ * (uno solo, ad esempio ingress-nginx). Le voci precedenti le sceglie il
+ * client e non valgono per i limiti di frequenza.
+ */
 export function clientIp(c: Context, config: Pick<Config, 'trustProxy'>): string | null {
   if (config.trustProxy) {
-    const fwd = c.req.header('x-forwarded-for')?.split(',')[0]?.trim();
+    const fwd = c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim();
     if (fwd) return fwd;
   }
   try {

@@ -10,7 +10,7 @@ compilato.
 | Percorso sull'host | Servizio |
 |---|---|
 | `/` | sito (Astro, porta 4321) |
-| `/api`, `/dashboard/` | server (porta 8080, `WORKER=0`) |
+| `/api`, `/dashboard/`, `/mcp` | server (porta 8080, `WORKER=0`); `/mcp` è il server MCP |
 
 Il worker è un secondo Deployment dello stesso server con `WORKER=1`, senza
 Service: esegue sync e build (Sphinx, Chromium per i PDF, Java per PlantUML ed
@@ -90,9 +90,9 @@ S3-compatibile esterno (`config.env` e `S3_SECRET_ACCESS_KEY`).
 
 ## Note
 
-- `config.trustProxy` resta vuoto: il server legge la prima voce di
-  `X-Forwarded-For`, che dietro ingress-nginx con `compute-full-forwarded-for`
-  sceglie il client. Senza, il limite di frequenza del magic link vale per
-  tutta l'istanza.
+- `config.trustProxy: "1"` dietro ingress-nginx: il server legge l'ultima voce
+  di `X-Forwarded-For`, quella aggiunta dall'ingress (le precedenti le sceglie
+  il client). Senza, i limiti di frequenza del magic link e del server MCP
+  valgono per tutta l'istanza, perché ogni richiesta arriva dall'ingress.
 - Un solo worker (`strategy: Recreate`): la coda in PostgreSQL basterebbe per
   più repliche, ma ogni build tiene occupati fino a 2 CPU e 3 GiB.

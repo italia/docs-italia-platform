@@ -8,6 +8,10 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@docs-italia/retrieval": "*"
+    "@docs-italia/myst": "*",
+    "@docs-italia/retrieval": "*",
+    "@docs-italia/schema": "*",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
   }
 }

@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { promisify } from 'node:util';
 import type { Check } from '@docs-italia/forge';
+import { mcpHandler } from '@docs-italia/mcp';
 import type { Config } from './config.ts';
 import type { Db } from './db.ts';
 import { FsStorage, S3Storage } from './storage.ts';
@@ -153,6 +154,34 @@ function later(group: string, name: string, detail: string): Check {
   return { group, name, status: 'non configurato', detail };
 }
 
+/** Server MCP: una ricerca di prova attraverso lo stesso gestore di /mcp, senza passare dalla rete. */
+async function mcp(sql: Db, config: Config): Promise<Check[]> {
+  const group = 'Server MCP';
+  if (config.mcp === false) return [later(group, 'Ricerca di prova', 'disattivato (MCP=0)')];
+  const handle = mcpHandler({ sql, storage: config.storage, siteUrl: config.siteUrl ?? config.publicUrl });
+  const res = await handle(
+    new Request('http://localhost/mcp', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'search_docs', arguments: { query: 'documento', limit: 3 } } }),
+    }),
+  );
+  const body: any = await res.json().catch(() => null);
+  const text: string = body?.result?.content?.[0]?.text ?? '';
+  if (res.status !== 200 || !body?.result || body.result.isError) {
+    return [{ group, name: 'Ricerca di prova', status: 'errore', detail: `risposta ${res.status}: ${body?.error?.message ?? (text.slice(0, 200) || 'non valida')}` }];
+  }
+  const n = (text.match(/^## \d+\. /gm) ?? []).length;
+  return [
+    {
+      group,
+      name: 'Ricerca di prova',
+      status: n ? 'ok' : 'avviso',
+      detail: `${config.publicUrl.replace(/\/$/, '')}/mcp risponde; ricerca di "documento": ${n ? `${n} risultati` : 'nessun risultato (ci sono documenti pubblicati?)'}`,
+    },
+  ];
+}
+
 /** Accesso con magic link: elenco delle email e invio. */
 async function email(sql: Db, config: Config): Promise<Check[]> {
   const group = 'Email e accesso';
@@ -195,14 +224,12 @@ export async function runChecks(sql: Db, config: Config): Promise<ChecksResult> 
     ['Repository', () => repositories(sql, config, owners)],
     ['Webhook', () => webhooks(sql, config, owners)],
     ['Email e accesso', () => email(sql, config)],
+    ['Server MCP', () => mcp(sql, config)],
   ];
   const results = await Promise.all(
     groups.map(([group, f]) => within(f()).catch((e): Check[] => [{ group, name: 'Controllo', status: 'errore', detail: (e as Error).message }])),
   );
   const checks = results.flat();
-  checks.push(
-    later('Ricerca semantica', 'Servizio di embedding', 'fase 6'),
-    later('Server MCP', 'Ricerca di prova', 'fase 6'),
-  );
+  checks.push(later('Ricerca semantica', 'Servizio di embedding', 'fase 6'));
   return { at: new Date().toISOString(), checks };
 }

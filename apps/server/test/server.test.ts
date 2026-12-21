@@ -14,6 +14,8 @@ import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from 'jose';
 import { LocalForge } from '@docs-italia/forge';
 import { build } from '@docs-italia/toolkit';
 import { Hono } from 'hono';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { OPEN_ACTOR } from '../src/admin.ts';
 import { createApp } from '../src/api.ts';
 import { checkDashboardOpen, type Config } from '../src/config.ts';
@@ -276,6 +278,122 @@ describe.skipIf(!available)('server', () => {
     expect((await (await app.request('/api/documents/esempio/prova/documento-prova')).json()).defaultVersion).toBe('2.0');
   });
 
+  describe('server MCP', () => {
+    // a questo punto documento-prova ha bozza, 1.0 e 2.0 (predefinita)
+    const BASE = 'https://docs.example.test/esempio/prova/documento-prova/it/';
+    let client: Client;
+    const connect = async (a: { request: typeof app.request }) => {
+      const c = new Client({ name: 'test', version: '0' });
+      await c.connect(new StreamableHTTPClientTransport(new URL('http://localhost/mcp'), { fetch: (u, init) => a.request(String(u), init) }));
+      return c;
+    };
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const r: any = await client.callTool({ name, arguments: args });
+      return { text: r.content[0].text as string, isError: !!r.isError };
+    };
+    const rpc = (a: { request: typeof app.request }, method = 'POST', forwardedFor?: string) =>
+      a.request('/mcp', {
+        method,
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(forwardedFor ? { 'x-forwarded-for': forwardedFor } : {}) },
+        body: method === 'POST' ? JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) : undefined,
+      });
+
+    beforeAll(async () => {
+      client = await connect(app);
+    });
+    afterAll(async () => {
+      await client?.close();
+    });
+
+    test('strumenti e istruzioni', async () => {
+      expect((await client.listTools()).tools.map((t) => t.name).sort()).toEqual(['get_section', 'get_toc', 'list_documents', 'list_versions', 'search_docs']);
+      expect(client.getInstructions()).toContain('Docs Italia');
+    });
+
+    test('search_docs: domanda per esteso, passaggi con documento, versione predefinita e URL da citare', async () => {
+      const r = await call('search_docs', { query: 'qual è il flusso dal sorgente al pacchetto?' });
+      expect(r.isError).toBe(false);
+      expect(r.text).toContain('Documento: Documento di esempio · versione: 2.0\n');
+      expect(r.text).toContain(`Fonte: ${BASE}2.0/capitoli/costrutti.html#`);
+      expect(r.text).not.toContain('non è la versione predefinita');
+    });
+
+    test('search_docs in una versione precisa: lo dice se non è la predefinita', async () => {
+      const r = await call('search_docs', { query: 'flusso pacchetto', document: 'documento-prova', version: '1.0' });
+      expect(r.text).toContain('versione: 1.0 (non è la versione predefinita, che è 2.0)');
+      expect(r.text).toContain(`${BASE}1.0/`);
+      expect((await call('search_docs', { query: 'flusso', version: '1.0' })).isError).toBe(true);
+      expect((await call('search_docs', { query: 'flusso', document: 'non-esiste' })).text).toContain('Documento non trovato');
+      expect((await call('search_docs', { query: 'flusso', document: 'documento-prova', version: '9.9' })).text).toContain('Versione non trovata');
+    });
+
+    test('get_section dall\'URL: Markdown con link assoluti, etichette tolte', async () => {
+      const r = await call('get_section', { url: `${BASE}stabile/capitoli/costrutti.html#figure` });
+      expect(r.isError).toBe(false);
+      expect(r.text).toStartWith('# Figure\n');
+      expect(r.text).toContain(`Fonte: ${BASE}2.0/capitoli/costrutti.html#figure`); // l'alias diventa lo slug
+      expect(r.text).toContain(`${BASE}2.0/_assets/images/schema.svg`);
+      expect(r.text).toMatch(new RegExp(`\\[Figura [\\d.]+\\]\\(${BASE.replace(/[.]/g, '\\.')}2\\.0/capitoli/costrutti\\.html#fig-schema\\)`));
+      expect(r.text).not.toContain('(figura-schema)=');
+      expect(r.text).not.toContain('## Avvisi');
+    });
+
+    test('get_section da documento, pagina e ancora; note in fondo; versione non predefinita', async () => {
+      const r = await call('get_section', { document: 'documento-prova', version: 'bozza', page: 'capitoli/introduzione', anchor: 'come-si-legge' });
+      expect(r.text).toContain('versione: bozza (non è la versione predefinita, che è 2.0)');
+      expect(r.text).toContain('I formati scaricabili');
+      expect(r.text).not.toContain('A chi è rivolto');
+      const missing = await call('get_section', { url: `${BASE}2.0/capitoli/introduzione.html#non-esiste` });
+      expect(missing.isError).toBe(true);
+      expect((await call('get_section', { url: `${BASE}9.9/` })).text).toContain('Versione non trovata');
+      expect((await call('get_section', { url: 'https://example.org/qualcosa' })).isError).toBe(true);
+    });
+
+    test('get_toc, con e senza sezioni', async () => {
+      const r = await call('get_toc', { document: 'documento-prova' });
+      expect(r.text).toContain(`1. Introduzione — ${BASE}2.0/capitoli/introduzione.html (pagina: capitoli/introduzione)`);
+      expect(r.text).not.toContain('#come-si-legge');
+      expect((await call('get_toc', { document: 'documento-prova', sections: true })).text).toContain(`${BASE}2.0/capitoli/introduzione.html#come-si-legge`);
+    });
+
+    test('list_documents e list_versions', async () => {
+      const docs = await call('list_documents', { query: 'esempio' });
+      expect(docs.text).toContain('**Documento di esempio** — documento: documento-prova');
+      expect(docs.text).toContain('versione predefinita: 2.0');
+      expect((await call('list_documents', { tag: 'nessun-tag-così' })).text).toContain('Nessun documento');
+      const versions = await call('list_versions', { document: 'documento-prova' });
+      expect(versions.text).toContain(`- 2.0 (predefinita) — release`);
+      expect(versions.text).toContain('- bozza — bozza');
+      expect(versions.text).toContain(`- 1.0 — release`);
+    });
+
+    test('risorse: una per pagina della versione predefinita, in Markdown', async () => {
+      const { resources } = await client.listResources();
+      const uri = 'docsitalia://esempio/prova/documento-prova/it/2.0/capitoli/costrutti';
+      expect(resources.map((r) => r.uri)).toContain(uri);
+      const r: any = await client.readResource({ uri });
+      expect(r.contents[0].mimeType).toBe('text/markdown');
+      expect(r.contents[0].text).toContain('# 2. Avvisi e figure');
+    });
+
+    test('HTTP: solo POST, CORS aperto, limite per indirizzo, disattivabile', async () => {
+      expect((await rpc(app, 'GET')).status).toBe(405);
+      const pre = await app.request('/mcp', { method: 'OPTIONS' });
+      expect(pre.status).toBe(204);
+      expect(pre.headers.get('access-control-allow-origin')).toBe('*');
+      // dietro il proxy conta l'ultima voce di X-Forwarded-For: la prima la sceglie il client
+      const limited = createApp({ sql, config: { ...config, mcpRateLimit: 2, trustProxy: true }, oidc: oidcVerifier({ issuer: config.oidcIssuer, audience: config.oidcAudience, keys: createLocalJWKSet({ keys: [] }) }) });
+      expect((await rpc(limited, 'POST', '10.0.0.1, 203.0.113.7')).status).toBe(200);
+      expect((await rpc(limited, 'POST', '10.0.0.2, 203.0.113.7')).status).toBe(200);
+      const over = await rpc(limited, 'POST', '10.0.0.3, 203.0.113.7');
+      expect(over.status).toBe(429);
+      expect(over.headers.get('retry-after')).toBe('60');
+      expect((await rpc(limited, 'POST', '203.0.113.8')).status).toBe(200);
+      const off = createApp({ sql, config: { ...config, mcp: false }, oidc: oidcVerifier({ issuer: config.oidcIssuer, audience: config.oidcAudience, keys: createLocalJWKSet({ keys: [] }) }) });
+      expect((await rpc(off)).status).toBe(404);
+    });
+  });
+
   describe('dashboard', () => {
     const auth = { authorization: 'Bearer token-admin' };
     const call = (path: string, init: RequestInit = {}) =>
@@ -494,6 +612,8 @@ describe.skipIf(!available)('server', () => {
       expect(get('Lettura e scrittura').status).toBe('ok');
       expect(get('Modalità di accesso').detail).toContain('cartelle locali');
       expect(get('esempio/italia-conf').status).toBe('ok');
+      expect(get('Ricerca di prova')).toMatchObject({ group: 'Server MCP', status: 'ok' });
+      expect(get('Ricerca di prova').detail).toContain('https://docs.example.test/mcp risponde');
       expect(JSON.stringify(checks)).not.toContain('token-admin');
     });
 

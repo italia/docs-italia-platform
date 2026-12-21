@@ -72,4 +72,12 @@ spec:
                 name: {{ include "di.componentName" (dict "ctx" . "component" "server") }}
                 port:
                   name: http
+          # server MCP per assistenti e agenti (apps/mcp)
+          - path: /mcp
+            pathType: Exact
+            backend:
+              service:
+                name: {{ include "di.componentName" (dict "ctx" . "component" "server") }}
+                port:
+                  name: http
 {{- end }}

@@ -13,7 +13,7 @@ Stato:
 
 - `toolkit/Dockerfile`: costruito e provato (1,66 GB): build completa con PDF da Chromium ed EPUB validato da `epubcheck`. `examples/esempio-myst/compose.yml` lo usa per studio e anteprima.
 - `github/`: scritto, **non ancora provato** su GitHub.
-- `compose/`: istanza con PostgreSQL (pgvector), SeaweedFS e server; provata con `teamdigitale` sincronizzato da GitHub. Mancano sito, server MCP e servizio di embedding, che arriveranno con le loro fasi. Si avvia con `cp .env.example .env` e `docker compose up -d`.
+- `compose/`: istanza con PostgreSQL (pgvector), SeaweedFS e server, che serve anche il server MCP su `/mcp`; provata con `teamdigitale` sincronizzato da GitHub. Mancano sito e servizio di embedding, che arriveranno con le loro fasi. Si avvia con `cp .env.example .env` e `docker compose up -d`.
 - `helm/`: chart `docs-italia` (server, worker, sito, SeaweedFS), provato su kind con PSA `restricted` e NetworkPolicy: sync di `teamdigitale` da GitHub e build con PDF ed EPUB validato. Pubblicato dalla CI su `oci://ghcr.io/italia/charts/docs-italia`, con l'immagine `ghcr.io/italia/docs-italia-toolkit`.
 
 Piano di progetto: sezioni 4.1, 4.3, 5.1, 8.

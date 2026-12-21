@@ -64,7 +64,10 @@ Come collegare le organizzazioni GitHub (App o token) e aggiungerle dalla dashbo
 | `DASHBOARD_URL` | Indirizzo della dashboard nei link (predefinito `PUBLIC_URL/dashboard/`) |
 | `SMTP_URL`, `SMTP_FROM` | Invio dei magic link (`smtps://utente:password@host:465`). Senza, e solo con `HOST` locale, i link vanno nel log del server |
 | `MAGIC_LINK_TTL_MINUTES`, `ADMIN_SESSION_TTL_HOURS` | Durata del link (15) e della sessione (8) |
-| `TRUST_PROXY=1` | L'indirizzo del client da `X-Forwarded-For` (server dietro un proxy), per il limite di frequenza |
+| `TRUST_PROXY=1` | Server dietro un proxy: l'indirizzo del client è l'ultima voce di `X-Forwarded-For`, per i limiti di frequenza (magic link, server MCP) |
+| `SITE_URL` | Indirizzo del sito pubblico, per i link della dashboard e gli URL citati dal server MCP (predefinito `PUBLIC_URL`) |
+| `MCP=0` | Server MCP spento (`/mcp` risponde 404) |
+| `MCP_RATE_LIMIT` | Richieste al minuto per indirizzo al server MCP (predefinito 60) |
 | `DASHBOARD_OPEN=1` | Dashboard senza autenticazione: ammessa solo con `HOST` locale |
 | `NOINDEX=1` | Istanza di prova: `X-Robots-Tag: noindex` su ogni risposta (anche sul sito, con la stessa variabile, che in più esclude tutto in `robots.txt`) |
 | `BUILD_PDF=0` | Build senza PDF (sviluppo, test) |
@@ -80,6 +83,7 @@ Come collegare le organizzazioni GitHub (App o token) e aggiungerle dalla dashbo
 | `GET /api/documents/:pub/:progetto/:doc` | Documento, versioni pubblicate, versione predefinita, alias `stabile` e `bozza` |
 | `GET /api/documents/:pub/:progetto/:doc/:lingua/:versione/<file>` | File del pacchetto pubblicato (`toc.json`, `pages/…json`, `assets/…`, `downloads/…`); la versione accetta gli alias `stabile`/`stable`/`bozza`/`draft` |
 | `GET /api/search?q=…&publisher=…&document=…` | Ricerca full-text in italiano sulla versione predefinita |
+| `POST /mcp` | Server MCP per assistenti e agenti (`apps/mcp`): Streamable HTTP senza sessioni, lettura pubblica con limite per indirizzo |
 | `POST /api/webhooks/github` | Webhook GitHub (firma `X-Hub-Signature-256`) |
 | `POST /api/bundles` | Pacchetto (zip) da una GitHub Action, con token OIDC; il repository deve essere in `italia-conf` |
 | `POST /api/admin/auth/request` · `POST /api/admin/auth/session` · `POST /api/admin/auth/logout` · `GET /api/admin/auth/status` | Accesso alla dashboard con magic link (richiesta del link, apertura e chiusura della sessione) |
