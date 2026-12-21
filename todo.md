@@ -1,5 +1,7 @@
 # Nuovo Docs Italia — piano
 
+Versione 12 · 21 dicembre 2026 — task della ricerca semantica con pgvector (7.7)
+
 Versione 11 · 21 dicembre 2026 — server MCP senza vettori su `/mcp` (7.4), anticipato rispetto al resto della fase 6; ricerca in `retrieval`; limiti di frequenza dall'ultima voce di `X-Forwarded-For`
 
 Versione 10 · 14 dicembre 2026 — seed ridotto (versione attuale e due precedenti per documento), lista degli URL del sito attuale in `data/` (B1), redirect dei vecchi URL in formato Astro, sitemap del sito (E7); release v0.2.0 in produzione
@@ -927,6 +929,42 @@ Server remoto in TypeScript con l'SDK ufficiale MCP, trasporto Streamable HTTP, 
 - La ricerca del sito può usare la ricerca ibrida: trova pagine anche quando l'utente non usa le parole esatte del documento. È un'opzione dello stesso pacchetto, da attivare dopo averla misurata.
 - Una funzione "chiedi ai documenti", con risposte generate sul sito, **non fa parte di questo piano**. Su contenuti normativi richiede decisioni su responsabilità, accuratezza e costi che vanno prese a parte. L'architettura la permette senza modifiche, se verrà decisa.
 
+### 7.7 Task: ricerca semantica con pgvector
+
+Dall'esempio (`examples/rag`, 12.7) al server: frammenti nel database, embedding calcolati dall'istanza, ricerca ibrida dietro `search_docs`. Si parte da ciò che c'è già: `chunks.jsonl` in ogni pacchetto (7.2), la ricerca per parole in `packages/retrieval/src/search.ts`, il server MCP su `/mcp` (7.4). Fra parentesi le dipendenze.
+
+**Prerequisiti e decisioni**
+
+- [ ] **R1** **pgvector nel database di produzione e di test.** È un Azure Flexible Server: l'estensione va aggiunta al parametro `azure.extensions` (accanto a `PG_TRGM`) da chi amministra il database. Noi non abbiamo accesso: va chiesto subito. Verifica in dashboard, **Stato dei collegamenti** → "Estensione pgvector": deve risultare "disponibile". Blocca il deploy della ricerca semantica, non lo sviluppo.
+- [ ] **R2** **Insieme di prova** (7.5): da 36 a 150–200 domande, ciascuna con le sezioni che dovrebbero essere trovate, sui documenti di `italia` e `teamdigitale` (quelli in produzione) più le linee guida AgID dell'esempio. Comprende definizioni, obblighi, articoli (`art. 64-bis`), sigle e campi tecnici, e domande in inglese su documenti italiani. Meglio se scritte con gli editori. Serve a R3 e a R11.
+- [ ] **R3** **Modello di embedding** (decisione 6). Si parte da `multilingual-e5-small` (384 dimensioni, CPU; recall@5 89% sulle 36 domande dell'esempio; `e5-base` non migliorava). Con R2 si confronta con uno o due modelli multilingue aperti, ad esempio `bge-m3` o `multilingual-e5-large-instruct`, e con un servizio esterno come riferimento (R2).
+- [ ] **R4** **Dove si calcolano gli embedding.** Proposta: un'interfaccia `Embedder` in `retrieval` con due implementazioni. Una in processo (transformers.js, come nell'esempio) per lo sviluppo, i test e le istanze piccole. Una HTTP verso un servizio di embedding (`apps/embed`, 7.3) per la produzione, con il modello già nell'immagine: con la NetworkPolicy non si scarica nulla da Hugging Face all'avvio.
+
+**Database e indicizzazione**
+
+- [ ] **R5** **Migrazione dei frammenti.** Tabella `chunk` (build, versione, documento, ordine, id, hash, pagina, ancora, percorso dei titoli, testo, token, `tsvector` italiano) e tabella `embedding` (hash, modello, vettore), un vettore per contenuto e non per versione (7.3). La migrazione **non deve fallire dove pgvector manca**: il Job di migrate gira prima dell'upgrade con `--atomic`, e un errore bloccherebbe il deploy di tutto. Quindi `chunk` sempre, mentre l'estensione e `embedding` solo se `pg_available_extensions` ha `vector`; altrimenti si creano più tardi, quando R1 è fatto.
+- [ ] **R6** **Frammenti alla pubblicazione** (R5): `publishBundle` legge `chunks.jsonl` e riempie `chunk` nella stessa transazione di `search_section`, poi accoda un lavoro `embed` per la versione.
+- [ ] **R7** **Versioni già pubblicate** (R5): comando `bun src/main.ts index` che rilegge `chunks.jsonl` dallo storage per ogni build pubblicata e accoda gli embedding. Serve una volta in test e in produzione, e dopo ogni cambio di frammentazione.
+- [ ] **R8** **Lavoro `embed` nel worker** (R4, R6): calcola solo gli hash che non hanno ancora un vettore per il modello attivo, a lotti, e riprende da dove era arrivato se viene interrotto. Una nuova versione di un documento ricalcola solo i frammenti cambiati.
+- [ ] **R9** **Indice HNSW per modello** (R5): indice parziale con distanza coseno su `vec::vector(<dimensioni>)` per il modello, come nell'esempio, creato quando il modello viene attivato. Pulizia periodica dei vettori i cui hash nessuna versione usa più.
+- [ ] **R10** **Token veri**: conteggio con il tokenizer del modello al posto della stima (4 caratteri per token, 7.2). I modelli E5 leggono al massimo 512 token: misurare quanti frammenti vengono troncati e ritarare la dimensione in `packages/retrieval/src/text.ts`. Cambia `chunks.jsonl`, quindi poi va rifatto R7.
+
+**Ricerca**
+
+- [ ] **R11** **Ricerca ibrida in `retrieval`** (R8, R2): fusione con Reciprocal Rank Fusion dei vettori e del full-text "almeno una parola" sui frammenti. Stessi filtri della ricerca di oggi: versione predefinita, ritirate e archiviate escluse, publisher, documento, versione. Peso del testo da misurare con R2 (nell'esempio 0,2). Se il servizio di embedding non risponde, o una versione non è ancora vettorizzata del tutto, si usa solo il testo e il risultato non va perso.
+- [ ] **R12** **`search_docs` sull'ibrida** (R11): restituisce frammenti invece di sezioni, con gli stessi URL; `get_section` non cambia. Aggiornare le istruzioni del server (oggi chiedono di cercare in italiano) e la guida `docs/server-mcp.md`. La ricerca del sito resta per parole finché non si misura (7.6).
+- [ ] **R13** **Cambio di modello senza interruzioni** (7.3, R8): in `instance_settings` il modello attivo e quello in preparazione; i nuovi vettori si calcolano in background e il passaggio avviene quando coprono tutte le versioni indicizzate. Poi si tolgono i vettori del modello vecchio.
+
+**Installazione e controllo**
+
+- [ ] **R14** **Chart e compose** (R4): Deployment del servizio di embedding (CPU, memoria, filesystem in sola lettura, modello nell'immagine), Service e NetworkPolicy (server e worker verso il servizio). Variabili `EMBEDDING_URL` ed `EMBEDDING_MODEL`, e `RAG=0` per spegnere la ricerca semantica. Valori predefiniti nel chart, come per `trustProxy`, così il deploy della CI basta senza toccare `k8s-configuration`.
+- [ ] **R15** **CI con pgvector**: il PostgreSQL dei test passa da `postgres:16-alpine` a un'immagine con pgvector (`pgvector/pgvector`, come nel compose). Nei test un embedder finto e deterministico, per non scaricare modelli in CI.
+- [ ] **R16** **Dashboard**: il controllo "Servizio di embedding" (oggi segnaposto "fase 6") verifica che il servizio risponda con il modello configurato. Copertura degli embedding per versione e pulsante per rilanciare l'indicizzazione di una versione.
+- [ ] **R17** **Valutazione in CI** (7.5, R2): recall@5 e MRR sull'insieme di prova a ogni modifica di frammentazione, ricerca o modello. Una modifica che peggiora i risultati non passa.
+- [ ] **R18** **Privacy**: con il modello locale le domande non escono dall'infrastruttura; con un fornitore esterno sì, e serve un'informativa. Come oggi, nessun registro delle domande.
+
+**Da dove partire**: R1 subito, perché dipende da altri. Intanto R5, R6, R7 e R8 con l'embedder in processo (R4) e R15, tutto provabile in locale, dove pgvector c'è già. Poi R11 e R12. R2 e R3 possono andare in parallelo e servono a fissare peso e modello prima del rilascio in produzione.
+
 ---
 
 ## 8. Riuso da parte di altre PA
@@ -1152,7 +1190,7 @@ Dal banco di prova:
 7. ~~Aprire le segnalazioni a Italia Tailwind UI.~~ **Fatto**: le modifiche (`docs/proposte-docs-italia-platform.md` nel repository della libreria) sono uscite nella 0.3.0, adottata: `italia.css` importa `original.css` (niente più file generato), le recipes ricevono il testo senza escape (lo fanno loro). Da valutare: `ita-prose` della libreria al posto di `packages/render/src/prose.css`, e le icone delle recipes negli EPUB, ora XHTML valido.
 8. Server (fase 3), da completare: anteprime delle pull request, versioni archiviate, prova di `GitHubForge` su GitHub e di una GitHub Action vera che invia il pacchetto, istanza completa in `deploy/compose`.
 9. Sito (fase 4), da completare: versioni archiviate (dipendono dalla fotografia, fase 0), pagine istituzionali come documenti MyST dell'istanza, confronto visivo con il sito attuale, verifica di accessibilità. **Fatti**: sitemap (`/sitemap.xml`, pagine della versione predefinita con il nome vero della versione; 839 URL sui dati della demo) e `robots.txt`; URL canonici con `SITE_URL` (l'alias `stabile` punta alla versione vera); pagina "versione ritirata" con stato 410, `noindex` e link alla stessa pagina della versione predefinita se esiste (anche i download rispondono 410).
-10. Dashboard (6.6): ~~accesso con magic link ed elenco di email~~ (fatto), ~~pagina "versione ritirata" sul sito~~ (fatto, passo 9), controlli periodici, archiviazione delle versioni. Poi server MCP e RAG (fase 6): **esempio fatto** (`examples/rag`, 12.7); ~~`search.ts` in `retrieval`, `apps/mcp` con Streamable HTTP~~ (**fatto senza vettori**, 7.4); da portare nel server le tabelle dei frammenti e degli embedding, l'indicizzazione di `chunks.jsonl` alla pubblicazione e il servizio di embedding, e da decidere con l'insieme di prova completo il peso del full-text e il modello.
+10. Dashboard (6.6): ~~accesso con magic link ed elenco di email~~ (fatto), ~~pagina "versione ritirata" sul sito~~ (fatto, passo 9), controlli periodici, archiviazione delle versioni. Poi server MCP e RAG (fase 6): **esempio fatto** (`examples/rag`, 12.7); ~~`search.ts` in `retrieval`, `apps/mcp` con Streamable HTTP~~ (**fatto senza vettori**, 7.4); il resto (tabelle dei frammenti e degli embedding, indicizzazione di `chunks.jsonl`, servizio di embedding, ricerca ibrida, peso del full-text e modello) è nei task R1–R18 (7.7).
 11. Segnalare ad AgID che la descrizione nel suo `publisher_settings.yml` è quella di Developers Italia ("GitHub Italia è l'organizzazione…").
 12. ~~Pagine orfane.~~ **Fatto** (12.7): `hidden` in `toc.json`. Le pagine orfane ora passano dal controllo e mostrano problemi che hanno anche sul sito attuale: residui di vecchie strutture in `lg-spid-attribute-authority-docs` (26 link a ancore `_Toc…` di Word), `allegati/02/01_introduzione` in `lg-documenti-informatici-docs`, pagine rimosse in `manuale-operativo-design-docs`, `doc/iso-iec-part-3` senza titolo in `lg-sicurezza-interoperabilita-docs`. Da valutare con gli editori se vanno pubblicate o tolte dai repository.
 14. ~~Errori EPUB.~~ **Fatto** (12.7): 39 EPUB validi su 40. Resta `images/svg/status-update-as.svg` di `eid-wallet-it-docs`, esportato da draw.io con HTML dentro `foreignObject` (elementi `font`): da segnalare (si risolve esportando con "testo come SVG"); il controllo potrebbe avvisare.
