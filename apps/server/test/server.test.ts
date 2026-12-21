@@ -220,6 +220,19 @@ describe.skipIf(!available)('server', () => {
       expect(doc.defaultVersion).toBe('2.0');
     });
 
+    test('tag con versions.releases: none: rifiutato come dal webhook', async () => {
+      const [{ settings }] = await sql`select settings from document where repo_name = 'documento-prova'`;
+      await sql`update document set settings = ${{ ...settings, versions: { ...settings?.versions, releases: 'none' } }} where repo_name = 'documento-prova'`;
+      try {
+        const res = await post(await token({ repository: 'esempio/documento-prova', ref: 'refs/tags/9.0' }), zip);
+        expect(res.status).toBe(422);
+        expect((await res.json()).error).toContain('non si pubblica');
+        expect((await sql`select 1 from version v join document d on d.id = v.document_id where d.repo_name = 'documento-prova' and v.slug = '9.0'`).length).toBe(0);
+      } finally {
+        await sql`update document set settings = ${settings} where repo_name = 'documento-prova'`;
+      }
+    });
+
     test('repository non elencato in italia-conf: 403', async () => {
       expect((await post(await token({ repository: 'esempio/altro', ref: 'refs/tags/1.0' }), zip)).status).toBe(403);
     });

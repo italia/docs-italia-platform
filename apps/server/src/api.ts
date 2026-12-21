@@ -253,7 +253,9 @@ export function createApp({ sql, config, oidc }: AppDeps) {
     let slug: string;
     let kind: string;
     if (claims.ref === `refs/heads/${doc.draft_branch}`) [slug, kind] = ['bozza', 'draft'];
-    else if (claims.ref.startsWith('refs/tags/')) [slug, kind] = [claims.ref.slice(10), 'release'];
+    else if (claims.ref.startsWith('refs/tags/') && (doc.settings?.versions?.releases ?? 'tags') === 'tags')
+      [slug, kind] = [claims.ref.slice(10), 'release'];
+    // stessa regola del webhook: con versions.releases diverso da "tags" i tag non si pubblicano
     else return c.json({ error: `il ref ${claims.ref} non si pubblica` }, 422);
 
     const zip = new Uint8Array(await c.req.arrayBuffer());
