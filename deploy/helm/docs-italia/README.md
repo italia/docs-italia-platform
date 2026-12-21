@@ -90,9 +90,11 @@ S3-compatibile esterno (`config.env` e `S3_SECRET_ACCESS_KEY`).
 
 ## Note
 
-- `config.trustProxy: "1"` dietro ingress-nginx: il server legge l'ultima voce
-  di `X-Forwarded-For`, quella aggiunta dall'ingress (le precedenti le sceglie
+- `config.trustProxy` è `"1"` di serie: il server legge l'ultima voce di
+  `X-Forwarded-For`, quella aggiunta da ingress-nginx (le precedenti le sceglie
   il client). Senza, i limiti di frequenza del magic link e del server MCP
-  valgono per tutta l'istanza, perché ogni richiesta arriva dall'ingress.
+  valgono per tutta l'istanza, perché ogni richiesta arriva dall'ingress. Va
+  messo a `""` se la NetworkPolicy è spenta o il server è raggiungibile senza
+  l'ingress davanti: un client potrebbe scegliere il proprio indirizzo.
 - Un solo worker (`strategy: Recreate`): la coda in PostgreSQL basterebbe per
   più repliche, ma ogni build tiene occupati fino a 2 CPU e 3 GiB.

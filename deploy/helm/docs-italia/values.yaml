@@ -28,12 +28,16 @@ config:
   dashboardAdminEmails: ""
   # Mittente dei magic link (serve secrets.smtpUrl).
   smtpFrom: ""
-  # "1": indirizzo del client dall'ultima voce di X-Forwarded-For, quella che
-  # aggiunge ingress-nginx. Serve ai limiti di frequenza (magic link, server
-  # MCP): senza, il server vede solo l'indirizzo dell'ingress e il limite vale
-  # per tutta l'istanza. Con il LoadBalancer in externalTrafficPolicy: Cluster
-  # l'ingress vede l'IP del nodo, non quello del client.
-  trustProxy: ""
+  # "1" (predefinito): indirizzo del client dall'ultima voce di
+  # X-Forwarded-For, quella che aggiunge ingress-nginx. Serve ai limiti di
+  # frequenza (magic link, server MCP): senza, il server vede solo l'indirizzo
+  # dell'ingress e il limite vale per tutta l'istanza. È sicuro perché la
+  # NetworkPolicy fa arrivare al server solo ingress-nginx e il sito: con
+  # networkPolicy.enabled: false, o con il server raggiungibile senza
+  # l'ingress davanti, va messo a "" (un client sceglierebbe il proprio
+  # indirizzo). Con il LoadBalancer in externalTrafficPolicy: Cluster l'ingress
+  # vede l'IP del nodo, non quello del client.
+  trustProxy: "1"
   # "0": build senza PDF.
   buildPdf: "1"
   # "1": fuori dai motori di ricerca (robots.txt "Disallow: /" e X-Robots-Tag

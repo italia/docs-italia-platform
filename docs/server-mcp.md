@@ -98,14 +98,7 @@ Il server MCP fa parte del server dell'istanza: non c'è un servizio in più da 
 
 1. **Test**: il push su `main` pubblica immagine e chart e aggiorna `docs-italia-test`. Fare lì le [prove](#provarlo-dopo-il-deploy) prima della produzione.
 2. **Produzione**: un tag `vX.Y.Z` (dopo `v0.2.0`) aggiorna `docs-italia` e crea la release GitHub.
-3. **Indirizzo del client** (`config.trustProxy`): senza, il server vede solo l'indirizzo dell'ingress e il limite di 60 richieste al minuto vale **per tutti i client insieme**. Va impostato nei values dell'ambiente in `teamdigitale/k8s-configuration` (`helm/docs-italia/`):
-
-   ```yaml
-   config:
-     trustProxy: "1"
-   ```
-
-   La CI riusa i values della release installata (`--reset-then-reuse-values`): la modifica si applica con un `helm upgrade` a mano con quei values, come per il primo install. Il server prende l'ultima voce di `X-Forwarded-For`, quella aggiunta da ingress-nginx: le voci precedenti le sceglie il client e non contano.
+3. **Indirizzo del client** (`config.trustProxy`): dal chart 0.3.1 è `"1"` di serie e arriva con il deploy della CI, che riparte dai valori predefiniti del chart (`--reset-then-reuse-values`). Il server prende l'ultima voce di `X-Forwarded-For`, quella aggiunta da ingress-nginx: le voci precedenti le sceglie il client e non contano. Senza, il server vede solo l'indirizzo dell'ingress e il limite di 60 richieste al minuto vale **per tutti i client insieme**. Fa eccezione un `trustProxy: ""` scritto nei values dell'ambiente in `teamdigitale/k8s-configuration`, che prevale: se dopo il deploy il 429 colpisce tutti insieme, la causa è quella.
 4. **Facoltativo**, nella stessa mappa `config.env`:
 
    | Variabile | Effetto |
