@@ -64,7 +64,9 @@ export function parseMyst(content: string, file: string): ParseResult {
   // mystParse aggiunge da solo direttive e ruoli predefiniti: qui solo le estensioni
   // smartquotes disattivato: l'AST conserva il testo come è scritto, così l'editor
   // può riscrivere un blocco senza cambiare apostrofi e virgolette
-  const tree = mystParse(content, { vfile, directives: docsItaliaDirectives, roles: docsItaliaRoles, extensions: { smartquotes: false } });
+  // citations disattivato: le citazioni bibliografiche non sono rese, e "@nome" nel
+  // testo (un account, un pacchetto npm) sparirebbe dalla pagina senza un avviso
+  const tree = mystParse(content, { vfile, directives: docsItaliaDirectives, roles: docsItaliaRoles, extensions: { smartquotes: false, citations: false } });
   const problems: Problem[] = vfile.messages.map((m) => ({
     level: m.fatal ? 'errore' : 'avviso',
     file,

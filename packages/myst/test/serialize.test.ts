@@ -128,3 +128,11 @@ test('serie di trattini bassi, grassetti adiacenti, URL con lettere accentate', 
   assert.equal(link('../attivit%C3%A0.md'), '[vai](../attività.md)');
   assert.equal(link('a%20b.md'), '[vai](a%20b.md)');
 });
+
+test('"@nome" resta testo: non è una citazione bibliografica', () => {
+  const src = 'Scrivi a @teamdigitale o usa il pacchetto @docs-italia/schema [@nota; @altra].';
+  const [block] = sourceBlocks(src);
+  assert.deepEqual(block!.nodes[0]!.children!.map((c: any) => c.type), ['text']);
+  assert.equal(block!.nodes[0]!.children![0]!.value, src);
+  assert.equal(sourceBlocks(roundtrip(src))[0]!.nodes[0]!.children![0]!.value, src);
+});
