@@ -8,10 +8,11 @@ import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 
-async function git(cwd: string, args: string[]): Promise<string> {
+/** Output di git così com'è: serve dove anche gli spazi iniziali contano. */
+async function gitRaw(cwd: string, args: string[]): Promise<string> {
   try {
     const { stdout } = await run('git', args, { cwd, maxBuffer: 10 * 1024 * 1024 });
-    return stdout.trim();
+    return stdout;
   } catch (e) {
     // il messaggio di git (stderr) dice cosa è andato storto; "Command failed" no
     const err = e as { stderr?: string; stdout?: string; message: string };
@@ -19,6 +20,8 @@ async function git(cwd: string, args: string[]): Promise<string> {
     throw new Error(msg ? `git: ${msg}` : err.message);
   }
 }
+
+const git = async (cwd: string, args: string[]): Promise<string> => (await gitRaw(cwd, args)).trim();
 
 export interface GitInfo {
   isRepo: boolean;
@@ -55,14 +58,28 @@ export interface GitStatusEntry {
   status: string;
 }
 
+/**
+ * Voci di `git status --porcelain=v1 -z`: due caratteri di stato (il primo può
+ * essere uno spazio), uno spazio e il percorso. Con -z i percorsi con spazi o
+ * lettere accentate non sono tra virgolette; per un file rinominato il vecchio
+ * percorso è la voce successiva.
+ */
+function parseStatus(out: string): GitStatusEntry[] {
+  const fields = out.split('\0').filter(Boolean);
+  const entries: GitStatusEntry[] = [];
+  for (let i = 0; i < fields.length; i++) {
+    const code = fields[i].slice(0, 2);
+    const path = fields[i].slice(3);
+    entries.push({ status: code.trim(), path: /[RC]/.test(code) ? `${fields[++i]} -> ${path}` : path });
+  }
+  return entries;
+}
+
 export async function gitStatus(cwd: string): Promise<{ branch?: string; branches: string[]; changes: GitStatusEntry[] }> {
   const info = await gitInfo(cwd);
   if (!info.isRepo) return { branches: [], changes: [] };
   const branches = (await git(cwd, ['branch', '--format=%(refname:short)'])).split('\n').filter(Boolean);
-  const changes = (await git(cwd, ['status', '--porcelain=v1', '--', '.']))
-    .split('\n')
-    .filter(Boolean)
-    .map((l) => ({ status: l.slice(0, 2).trim(), path: l.slice(3) }));
+  const changes = parseStatus(await gitRaw(cwd, ['status', '--porcelain=v1', '-z', '--', '.']));
   return { branch: info.branch, branches, changes };
 }
 
