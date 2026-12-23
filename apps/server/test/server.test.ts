@@ -640,6 +640,7 @@ describe.skipIf(!available)('server', () => {
       expect(js.headers.get('cache-control')).toContain('immutable');
       expect((await h.request('/dashboard/%2e%2e/%2e%2e/package.json')).status).toBe(404); // normalizzato dal parser degli URL
       expect((await h.request('/dashboard/..%2F..%2Fpackage.json')).status).toBe(400); // "/" codificato: lo ferma il controllo
+      expect((await h.request('/dashboard/%E0')).status).toBe(400); // codifica percentuale non valida
     });
   });
 

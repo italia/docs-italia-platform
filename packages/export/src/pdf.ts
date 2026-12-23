@@ -34,10 +34,16 @@ const TYPES: Record<string, string> = {
 };
 
 /** Server statico sulla cartella del sito, su una porta libera, solo in locale. */
-async function serve(root: string): Promise<{ url: string; close: () => Promise<void> }> {
+export async function serve(root: string): Promise<{ url: string; close: () => Promise<void> }> {
   const base = resolve(root);
   const server = createServer((req, res) => {
-    const rel = decodeURIComponent((req.url ?? '/').split('?')[0]).replace(/^\/+/, '');
+    let rel: string;
+    try {
+      rel = decodeURIComponent((req.url ?? '/').split('?')[0]).replace(/^\/+/, '');
+    } catch {
+      res.writeHead(404).end(); // codifica percentuale non valida, per esempio "sconto-100%.png"
+      return;
+    }
     const file = resolve(base, normalize(rel));
     if ((file !== base && !file.startsWith(base + sep)) || !existsSync(file) || statSync(file).isDirectory()) {
       res.writeHead(404).end();

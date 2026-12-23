@@ -29,7 +29,12 @@ export function serveDashboard(app: Hono<any>, dist = DASHBOARD_DIST): void {
     if (!existsSync(join(dist, 'index.html'))) {
       return c.text('Dashboard non costruita: bun run build in apps/dashboard (in sviluppo: bun run dev, porta 5174)', 404);
     }
-    const rel = decodeURIComponent(c.req.path.slice('/dashboard/'.length)) || 'index.html';
+    let rel: string;
+    try {
+      rel = decodeURIComponent(c.req.path.slice('/dashboard/'.length)) || 'index.html';
+    } catch {
+      return c.text('percorso non valido', 400);
+    }
     const file = normalize(join(dist, rel));
     if (!file.startsWith(normalize(dist) + (dist.endsWith(sep) ? '' : sep)) && file !== normalize(dist)) return c.text('percorso non valido', 400);
     // le rotte dell'applicazione sono nel frammento (#/documenti/…): ogni altro percorso è un file

@@ -28,7 +28,12 @@ export function safeJoin(base: string, rel: string): string | undefined {
 }
 
 export function sendFile(res: ServerResponse, base: string, urlPath: string, fallbackIndex = true): boolean {
-  let rel = decodeURIComponent(urlPath.split('?')[0]);
+  let rel: string;
+  try {
+    rel = decodeURIComponent(urlPath.split('?')[0]);
+  } catch {
+    return false; // codifica percentuale non valida (es. "/%E0"): nessun file con quel nome
+  }
   if (fallbackIndex && (rel === '' || rel.endsWith('/'))) rel += 'index.html';
   let file = safeJoin(base, rel);
   if (file && existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
