@@ -66,6 +66,18 @@ export function toPlain(node: GenericNode | undefined): string {
   return (node.children ?? []).map(toPlain).join('');
 }
 
+/**
+ * Indirizzo decodificato. Una sequenza che non è UTF-8 ("%E0" dei vecchi siti in
+ * Latin-1) resta com'è: il link risulta inesistente, la generazione non si ferma.
+ */
+function decodeUrl(url: string): string {
+  try {
+    return decodeURIComponent(url);
+  } catch {
+    return url;
+  }
+}
+
 const lineOf = (n: GenericNode) => n.position?.start?.line as number | undefined;
 const SAFE_SCHEME = /^(https?|mailto|tel):/i;
 /** Come normalizeIdentifier di myst-common: i riferimenti arrivano già in questa forma. */
@@ -147,8 +159,10 @@ function firstPass(project: Project, info: PageInfo, read: SourceReader, problem
   tree.children = lift(tree.children ?? [], file, problems);
 
   const anchors = new Set<string>();
-  const unique = (base: string) => {
-    let id = base || 'sezione';
+  const unique = (text: string) => {
+    // un titolo senza lettere latine né cifre ("?", "…") non dà uno slug
+    const base = text || 'sezione';
+    let id = base;
     for (let i = 2; anchors.has(id); i++) id = `${base}-${i}`;
     anchors.add(id);
     return id;
@@ -332,7 +346,7 @@ function secondPass(page: ResolvedPage, doc: ResolvedDoc) {
         return;
       }
       if (url.startsWith('#')) {
-        const id = decodeURIComponent(url.slice(1));
+        const id = decodeUrl(url.slice(1));
         const local = resolveAnchor(page, id);
         const inv = inventory[labelKey(id)];
         if (local) n.internal = { page: page.slug, anchor: local };
@@ -341,7 +355,7 @@ function secondPass(page: ResolvedPage, doc: ResolvedDoc) {
         return;
       }
       const [path, hash] = url.split('#');
-      const target = normalize(join(here, decodeURIComponent(path))).split('\\').join('/');
+      const target = normalize(join(here, decodeUrl(path))).split('\\').join('/');
       if (path.endsWith('.md')) {
         const tp = byFile.get(target);
         if (!tp) {
@@ -350,7 +364,7 @@ function secondPass(page: ResolvedPage, doc: ResolvedDoc) {
         }
         let anchor: string | undefined;
         if (hash) {
-          anchor = resolveAnchor(tp, decodeURIComponent(hash));
+          anchor = resolveAnchor(tp, decodeUrl(hash));
           if (!anchor) problems.push({ level: 'errore', file, line: lineOf(n), code: 'broken-anchor', message: `link a "${url}": l'ancora "${hash}" non esiste in ${tp.file}` });
         }
         n.internal = { page: tp.slug, anchor };
@@ -383,7 +397,7 @@ function secondPass(page: ResolvedPage, doc: ResolvedDoc) {
       if (/^https?:/i.test(url)) {
         problems.push({ level: 'avviso', file, line: lineOf(n), code: 'external-image', message: `immagine esterna "${url}": non sarà nel PDF/EPUB se il sito non è raggiungibile` });
       } else {
-        const target = normalize(join(here, decodeURIComponent(url))).split('\\').join('/');
+        const target = normalize(join(here, decodeUrl(url))).split('\\').join('/');
         if (projectFile(project.sourceDir, target)) {
           n.asset = target;
           doc.assets.add(target);
