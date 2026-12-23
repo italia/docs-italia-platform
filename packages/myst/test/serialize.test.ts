@@ -128,3 +128,49 @@ test('serie di trattini bassi, grassetti adiacenti, URL con lettere accentate', 
   assert.equal(link('../attivit%C3%A0.md'), '[vai](../attività.md)');
   assert.equal(link('a%20b.md'), '[vai](a%20b.md)');
 });
+
+test('voce di elenco con più blocchi: i paragrafi non si fondono', () => {
+  for (const src of [
+    '- Uno\n\n  Secondo paragrafo.\n- Due',
+    '1. Uno\n   - annidato\n\n   Dopo l’elenco annidato.',
+    '- Segue:\n\n  3. tre\n  4. quattro',
+    '- Uno\n  ```\n  codice\n  ```\n- Due',
+  ]) {
+    assert.equal(roundtrip(src), src);
+  }
+});
+
+test('direttiva dentro un elenco dentro una direttiva: quella esterna resta chiusa al posto giusto', () => {
+  for (const src of ['::::{note}\n- Voce\n  :::{tip}\n  Consiglio.\n  :::\n::::', '::::{note}\n- :::{tip}\n  Consiglio.\n  :::\n::::']) {
+    assert.equal(roundtrip(src), src);
+  }
+});
+
+test('testo che a inizio riga o in fondo a un titolo sembra Markdown resta testo', () => {
+  for (const value of ['---', 'a\n-', 'a\n---', 'a\n: b', 'a\n:::b', 'a\n~~~\nb', 'a\n1.', 'a | b\n--- | ---', '- - -']) {
+    const md = serializeBlocks([{ type: 'paragraph', children: [{ type: 'text', value }] }]);
+    const nodes = sourceBlocks(`Prima.\n\n${md}\n`).slice(1).flatMap((b) => b.nodes);
+    assert.deepEqual(nodes.map((n) => [n.type, n.children?.map((c) => c.value).join('')]), [['paragraph', value]], md);
+  }
+  assert.equal(roundtrip('## Linguaggio C \\#'), '## Linguaggio C \\#');
+  assert.equal(roundtrip('## Linguaggio C#'), '## Linguaggio C#');
+});
+
+test('link e immagini: titolo con barra o virgolette, indirizzo con una parentesi sola', () => {
+  for (const url of ['b.md', 'b(c.md', 'b)c(.md', 'b(c).md']) {
+    for (const title of [undefined, 'C:\\', 'a "b"', 'a \\" b', 'a &amp; b']) {
+      for (const node of [
+        { type: 'link', url, title, children: [{ type: 'text', value: 'a' }] },
+        { type: 'image', url, title, alt: 'a' },
+      ]) {
+        const md = serializeBlocks([{ type: 'paragraph', children: [{ type: 'text', value: 'x ' }, node] }]);
+        const back = sourceBlocks(md + '\n')[0].nodes[0].children?.[1];
+        assert.deepEqual([back?.type, back?.url, back?.title], [node.type, url, title], md);
+      }
+    }
+  }
+});
+
+test('codice in linea: gli spazi ai lati restano', () => {
+  for (const src of ['`  a  `', '` a`', '`a `', '` `', '`` `a` ``']) assert.equal(roundtrip(src), src);
+});

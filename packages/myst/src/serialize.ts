@@ -33,7 +33,7 @@ export function escapeText(s: string, atLineStart = false): string {
     .replace(/&(?=#?[a-zA-Z0-9]+;)/g, '\\&');
   // inizio di riga: il primo solo se il testo apre il blocco, gli altri sempre
   // (il testo convertito dall'RST conserva gli a capo del sorgente)
-  const lineStart = /^(\s*)(#{1,6}(?=\s|$)|>|[-+](?=\s)|\d+(?=[.)]\s)|=+\s*$|%|:{3,}|\((?=[^)]*\)=))/;
+  const lineStart = /^(\s*)(#{1,6}(?=\s|$)|>|[-+](?=\s|$)|-(?=[-\s|:]*$)|\d+(?=[.)](?:\s|$))|=+\s*$|%|~{3,}|:(?=\s|:{2})|\((?=[^)]*\)=))/;
   return out
     .split('\n')
     // per i numeri si protegge il punto ("1\\."): "\\1." non è un escape valido
@@ -82,10 +82,29 @@ function urlText(url: string): string {
   if (!/%[0-9A-Fa-f]{2}/.test(url)) return url;
   try {
     const dec = decodeURI(url);
-    return /[\s()<>%]/.test(dec) || /[\x00-\x1f]/.test(dec) ? url : dec;
+    return /[\s()<>%\\]/.test(dec) || /[\x00-\x1f]/.test(dec) ? url : dec;
   } catch {
     return url;
   }
+}
+
+/** Le parentesi tonde di un indirizzo si possono lasciare così solo se sono a coppie. */
+function balancedParens(url: string): boolean {
+  let depth = 0;
+  for (const c of url) {
+    if (c === '(') depth++;
+    else if (c === ')' && --depth < 0) return false;
+  }
+  return depth === 0;
+}
+
+/** Quello che sta tra le tonde di un link o di un'immagine: indirizzo e titolo. */
+function linkTarget(n: GenericNode): string {
+  const url = urlText(n.url ?? '');
+  const dest = /\s/.test(url) || !balancedParens(url) ? `<${url}>` : url;
+  if (!n.title) return dest;
+  const title = n.title.replace(/\\(?=[!-/:-@[-`{-~]|$)|"|&(?=#?\w+;)/g, '\\$&');
+  return `${dest} "${title}"`;
 }
 
 export function serializeInline(nodes: GenericNode[] | undefined, atLineStart = true): string {
@@ -108,7 +127,9 @@ function inline(n: GenericNode, atLineStart: boolean): string {
     case 'inlineCode': {
       const v = n.value ?? '';
       const ticks = '`'.repeat(longestRun(v, '`') + 1);
-      const pad = v.startsWith('`') || v.endsWith('`') ? ' ' : '';
+      // il parser toglie uno spazio per lato, se ci sono entrambi e c'è dell'altro
+      const stripped = v.startsWith(' ') && v.endsWith(' ') && v.trim() !== '';
+      const pad = stripped || v.startsWith('`') || v.endsWith('`') ? ' ' : '';
       return `${ticks}${pad}${v}${pad}${ticks}`;
     }
     case 'link': {
@@ -116,11 +137,10 @@ function inline(n: GenericNode, atLineStart: boolean): string {
       const only = n.children?.length === 1 && n.children[0].type === 'text' ? n.children[0].value : undefined;
       if (n.url && only === n.url && /^(https?|mailto):/i.test(n.url)) return `<${n.url}>`;
       if (!n.url) return text;
-      const url = urlText(n.url);
-      return `[${text}](${url.includes(' ') ? `<${url}>` : url}${n.title ? ` "${n.title.replace(/"/g, '\\"')}"` : ''})`;
+      return `[${text}](${linkTarget(n)})`;
     }
     case 'image':
-      return `![${escapeText(n.alt ?? '')}](${urlText(n.url ?? '')}${n.title ? ` "${n.title.replace(/"/g, '\\"')}"` : ''})`;
+      return `![${escapeText(n.alt ?? '')}](${linkTarget(n)})`;
     case 'break':
       return '\\\n';
     case 'footnoteReference':
@@ -149,7 +169,8 @@ const indent = (s: string, pad: string) =>
     .join('\n');
 
 function fence(body: string, min = 3): string {
-  const runs = [...body.matchAll(/^(:{3,})/gm)].map((m) => m[1].length);
+  // anche rientrate: una direttiva dentro un elenco chiuderebbe quella esterna
+  const runs = [...body.matchAll(/^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)*(:{3,})/gm)].map((m) => m[1].length);
   return ':'.repeat(Math.max(min, ...runs.map((r) => r + 1)));
 }
 
@@ -185,8 +206,8 @@ function passthrough(n: GenericNode, computed: string[]): Record<string, unknown
   return o;
 }
 
-export function serializeBlocks(nodes: GenericNode[] | undefined, separator = '\n\n'): string {
-  return (nodes ?? []).map(serializeBlock).filter((s) => s !== '').join(separator);
+export function serializeBlocks(nodes: GenericNode[] | undefined): string {
+  return (nodes ?? []).map(serializeBlock).filter((s) => s !== '').join('\n\n');
 }
 
 export function serializeBlock(n: GenericNode): string {
@@ -194,7 +215,8 @@ export function serializeBlock(n: GenericNode): string {
   if (n.type === 'unsupported' && n.origin?.kind === 'directive') return rawDirective(n.origin);
   switch (n.type) {
     case 'heading':
-      return `${'#'.repeat(n.depth ?? 1)} ${serializeInline(n.children, false)}`;
+      // un "#" in fondo ("Linguaggio C #") sarebbe la chiusura del titolo
+      return `${'#'.repeat(n.depth ?? 1)} ${serializeInline(n.children, false).replace(/(^|\s)(#+)$/, '$1\\$2')}`;
     case 'paragraph':
       return serializeInline(n.children, true);
     case 'mystTarget':
@@ -277,6 +299,22 @@ function serializeDefinitionList(n: GenericNode): string {
   return parts.join('\n');
 }
 
+/**
+ * Blocchi di una voce di elenco compatto: vanno a capo senza riga vuota solo se
+ * il secondo può interrompere il primo. Un paragrafo, o un elenco numerato che
+ * non parte da 1, diventerebbe la continuazione del testo che lo precede.
+ */
+function serializeItemBlocks(nodes: GenericNode[] | undefined): string {
+  let out = '';
+  for (const n of nodes ?? []) {
+    const text = serializeBlock(n);
+    if (!text) continue;
+    const interrupts = n.type === 'code' || n.type === 'blockquote' || n.type === 'admonition' || (n.type === 'list' && (!n.ordered || (n.start ?? 1) === 1));
+    out += out ? `${interrupts ? '\n' : '\n\n'}${text}` : text;
+  }
+  return out;
+}
+
 function serializeList(n: GenericNode): string {
   const loose = Boolean(n.spread);
   let num = n.start ?? 1;
@@ -286,7 +324,7 @@ function serializeList(n: GenericNode): string {
       const pad = ' '.repeat(marker.length + 1);
       // caselle di controllo (estensione tasklist)
       const box = li.checked === true ? '[x] ' : li.checked === false ? '[ ] ' : '';
-      const body = serializeBlocks(li.children, loose ? '\n\n' : '\n');
+      const body = loose ? serializeBlocks(li.children) : serializeItemBlocks(li.children);
       const [first, ...rest] = body.split('\n');
       return `${marker} ${box}${first}${rest.length ? `\n${indent(rest.join('\n'), pad)}` : ''}`;
     })
